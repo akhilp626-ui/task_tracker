@@ -1,8 +1,8 @@
-# Publishes the personal (browser-only) version of Task Tracker to GitHub Pages on every push to master.
+# Publishes the personal (browser-only) version of Task Tracker to GitHub Pages on every push to main.
 name: Publish to GitHub Pages
 on:
   push:
-    branches: [master]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

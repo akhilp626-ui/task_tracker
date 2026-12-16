@@ -58,7 +58,7 @@ GitHub Pages can host a **personal** version that runs entirely in the browser: 
 
 1. Create a **public** repository on GitHub (Pages is free for public repositories) and push this folder to it.
 2. In the repository: *Settings → Pages → Build and deployment → Source: GitHub Actions*.
-3. The workflow `.github/workflows/pages.yml` runs `node tools/build-pages.js` and publishes it on every push to `master`. The address is `https://<your-user>.github.io/<repository>/`.
+3. The workflow `.github/workflows/pages.yml` runs `node tools/build-pages.js` and publishes it on every push to `main`. The address is `https://<your-user>.github.io/<repository>/`.
 4. On a phone, open the address and choose *Add to Home Screen* to use it like an app (it also works offline).
 
 Reminders appear while the page is open (as a tab, or the home-screen app in front). To try the build locally: `node tools/build-pages.js`, then serve the `pages` folder.
