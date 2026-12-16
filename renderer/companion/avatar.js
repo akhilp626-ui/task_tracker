@@ -451,6 +451,288 @@ function buildBearCharacter(gender = 'female') {
   };
 }
 
+// ---------------- built-in office character: suit, tie and round glasses ----------------
+// A big-headed cartoon office worker on the same bones as the others, so every gesture works.
+// Male: swept-up quiff. Female: a neat bob. The outfit colour setting recolours the tie.
+function buildOfficeCharacter(gender = 'female') {
+  const male = gender === 'male';
+  const C = {
+    skin: 0xf3c6a5, skinDark: 0xe8a98a, hair: male ? 0x5a3a26 : 0x45291b, hairHi: male ? 0x80593d : 0x6a4330,
+    suit: 0x5d6266, suitDark: 0x464a4e, shirt: 0xbfe6c9, tie: 0x2f9e4a, tieDark: 0x1d3b2a,
+    pants: 0x3f4347, shoe: 0x24211f, iris: 0x6b3f1f, rim: 0x1c1714, mouth: 0x8a2e3a, blush: 0xff9f8f,
+  };
+  const root = new THREE.Group();
+  const bones = {};
+  const mk = (name, parent, x, y, z) => {
+    const g = new THREE.Group();
+    g.name = name;
+    g.position.set(x, y, z);
+    parent.add(g);
+    bones[name] = g;
+    return g;
+  };
+
+  const hips = mk('hips', root, 0, 0.7, 0);
+  const spine = mk('spine', hips, 0, 0.02, 0);
+  const chest = mk('chest', spine, 0, 0.2, 0);
+  const neck = mk('neck', chest, 0, 0.29, 0);
+  const head = mk('head', neck, 0, 0.05, 0);
+
+  // suit jacket with lapels over a light-green shirt and a striped tie
+  const suitMat = toon(C.suit);
+  const suitDarkMat = toon(C.suitDark);
+  const shirtMat = toon(C.shirt);
+  const tieMat = toon(C.tie);
+  const tieDarkMat = toon(C.tieDark);
+  const torso = withOutline(new THREE.Mesh(male ? new THREE.CylinderGeometry(0.22, 0.2, 0.5, 28) : new THREE.CylinderGeometry(0.19, 0.21, 0.48, 28), suitMat));
+  torso.position.y = 0.06;
+  chest.add(torso);
+  const front = (w, h, mat, x, y, z, rz = 0, depth = 0.01) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), mat);
+    m.position.set(x, y, z);
+    m.rotation.z = rz;
+    chest.add(m);
+    return m;
+  };
+  const fz = male ? 0.222 : 0.2; // front of the jacket at the chest
+  // the shirt shows in a V between the lapels
+  const vShape = new THREE.Shape();
+  vShape.moveTo(-0.085, 0.3);
+  vShape.lineTo(0.085, 0.3);
+  vShape.lineTo(0, -0.02);
+  vShape.closePath();
+  const vee = new THREE.Mesh(new THREE.ShapeGeometry(vShape), shirtMat);
+  vee.position.z = fz - 0.004;
+  chest.add(vee);
+  [-1, 1].forEach((s) => {
+    // each lapel lies along one edge of the V, leaning outwards at the top
+    const lapel = withOutline(front(0.055, 0.31, suitDarkMat, 0.07 * s, 0.14, fz + 0.003, -0.27 * s, 0.012), 1.05);
+    lapel.rotation.y = 0.25 * s;
+    const collar = front(0.07, 0.045, shirtMat, 0.04 * s, 0.29, fz + 0.004, 0.55 * s, 0.012); // shirt collar points
+    collar.rotation.x = -0.3;
+  });
+  // tie: knot, blade, pointed tip and diagonal stripes
+  front(0.045, 0.04, tieMat, 0, 0.27, fz + 0.01, 0, 0.02);
+  const blade = front(0.05, 0.22, tieMat, 0, 0.13, fz + 0.008, 0, 0.012);
+  const tip = front(0.036, 0.036, tieMat, 0, 0.02, fz + 0.008, Math.PI / 4, 0.012);
+  [0.2, 0.13, 0.06].forEach((y) => {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.009, 0.004), tieDarkMat);
+    stripe.position.set(0, y - 0.13, 0.008);
+    stripe.rotation.z = 0.55;
+    blade.add(stripe);
+  });
+  tip.raycast = blade.raycast = () => {};
+  // pocket square on the left breast, and jacket buttons
+  const pocketMat = toon(C.tie);
+  front(0.075, 0.022, pocketMat, 0.115, 0.1, fz - 0.02, 0, 0.012).rotation.y = 0.5;
+  front(0.08, 0.008, suitDarkMat, 0.115, 0.085, fz - 0.02, 0, 0.014).rotation.y = 0.5;
+  [-0.05, -0.13].forEach((y) => {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), toon(C.tieDark));
+    b.position.set(0.03, y, fz - 0.004);
+    chest.add(b);
+  });
+  const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.1, 14), toon(C.skin));
+  neck.add(neckMesh);
+  const shirtCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.09, 0.05, 18, 1, true), shirtMat);
+  shirtCollar.position.y = -0.03;
+  neck.add(shirtCollar);
+
+  // head: big and a little long, with ears and a round nose
+  const HY = 0.29;
+  const headMesh = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.3, 40, 32), toon(C.skin)), 1.03);
+  headMesh.scale.set(0.95, 1.05, 0.95);
+  headMesh.position.y = HY;
+  head.add(headMesh);
+  [-1, 1].forEach((s) => {
+    const ear = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), toon(C.skin)), 1.06);
+    ear.scale.set(0.5, 1, 0.8);
+    ear.position.set(0.285 * s, HY - 0.02, 0);
+    head.add(ear);
+  });
+
+  // hair
+  const hairMat = toon(C.hair);
+  const hairHiMat = toon(C.hairHi);
+  const cap = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.31, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.42), hairMat), 1.025);
+  cap.scale.set(0.98, 1.06, 0.98);
+  cap.position.set(0, HY + 0.02, -0.012);
+  head.add(cap);
+  const back = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.315, 40, 24, Math.PI, Math.PI, 0, Math.PI * (male ? 0.62 : 0.8)), hairMat), 1.02);
+  back.scale.set(0.98, 1.05, 0.98);
+  back.position.set(0, HY + 0.01, -0.015);
+  head.add(back);
+  if (male) {
+    // swept-up quiff at the front, with a lighter streak
+    const quiff = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.15, 24, 16), hairMat), 1.05);
+    quiff.scale.set(1.65, 0.62, 1.2);
+    quiff.position.set(0.03, HY + 0.27, 0.15);
+    quiff.rotation.set(-0.6, 0, -0.1);
+    head.add(quiff);
+    const streak = new THREE.Mesh(new THREE.SphereGeometry(0.08, 16, 10), hairHiMat);
+    streak.scale.set(2.2, 0.35, 1);
+    streak.position.set(0.05, HY + 0.31, 0.22);
+    streak.rotation.set(-0.6, 0, -0.1);
+    head.add(streak);
+    [-1, 1].forEach((s) => {
+      const side = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 10), hairMat), 1.05);
+      side.scale.set(0.45, 1.1, 1);
+      side.position.set(0.27 * s, HY + 0.08, -0.02);
+      head.add(side);
+    });
+  } else {
+    // neat bob that frames the face, with a side-swept fringe
+    [-1, 1].forEach((s) => {
+      const side = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.14, 18, 14), hairMat), 1.04);
+      side.scale.set(0.55, 1.25, 0.95);
+      side.position.set(0.255 * s, HY - 0.04, 0.03);
+      head.add(side);
+    });
+    const fringe = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.15, 24, 16), hairMat), 1.05);
+    fringe.scale.set(1.5, 0.55, 0.9);
+    fringe.position.set(-0.05, HY + 0.22, 0.14);
+    fringe.rotation.set(-0.45, 0, 0.35);
+    head.add(fringe);
+    const shine = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 10), hairHiMat);
+    shine.scale.set(2, 0.3, 1);
+    shine.position.set(-0.08, HY + 0.27, 0.16);
+    shine.rotation.set(-0.45, 0, 0.35);
+    head.add(shine);
+  }
+
+  // face
+  const face = new THREE.Group();
+  face.position.y = HY;
+  head.add(face);
+  const RX = 0.285, RY = 0.315;
+  const onFace = (obj, x, y, lift = 0) => {
+    const nx = x / RX, ny = y / RY;
+    const z = 0.285 * Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)) + 0.006 + lift;
+    obj.position.set(x, y, z);
+    obj.rotation.y = Math.atan2(x, z) * 0.85;
+    obj.rotation.x = -Math.atan2(y, z) * 0.85;
+    face.add(obj);
+    return obj;
+  };
+  const eyes = [-1, 1].map((s) => {
+    const eye = new THREE.Group();
+    const white = new THREE.Mesh(new THREE.CircleGeometry(0.045, 28), flat(0xffffff));
+    white.scale.set(1, 1.1, 1);
+    const iris = new THREE.Group();
+    const irisDisc = new THREE.Mesh(new THREE.CircleGeometry(0.03, 24), flat(C.iris));
+    irisDisc.position.z = 0.002;
+    const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.015, 18), flat(0x1a0f0a));
+    pupil.position.z = 0.003;
+    const hi = new THREE.Mesh(new THREE.CircleGeometry(0.009, 12), flat(0xffffff));
+    hi.position.set(0.01 * s, 0.011, 0.004);
+    iris.add(irisDisc, pupil, hi);
+    const lash = new THREE.Mesh(new THREE.TorusGeometry(0.047, male ? 0.005 : 0.008, 6, 22, Math.PI * 0.9), flat(0x2b1d14));
+    lash.rotation.z = Math.PI * 0.05;
+    lash.position.z = 0.005;
+    const closed = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.008, 6, 18, Math.PI), flat(0x2b1d14));
+    closed.position.z = 0.006;
+    closed.visible = false;
+    eye.add(white, iris, lash, closed);
+    onFace(eye, 0.105 * s, -0.01);
+    return { group: eye, iris, lash, closed, white, side: s };
+  });
+  // round black glasses sit just in front of the eyes
+  const rimMat = flat(C.rim);
+  [-1, 1].forEach((s) => {
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.0095, 8, 32), rimMat);
+    onFace(rim, 0.105 * s, -0.01, 0.028);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.066, 28), new THREE.MeshBasicMaterial({ color: 0xdff3ff, transparent: true, opacity: 0.12 }));
+    lens.position.z = -0.002;
+    rim.add(lens);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.25), rimMat);
+    arm.position.set(0.245 * s, -0.01, -0.02);
+    arm.rotation.y = -0.18 * s;
+    face.add(arm);
+  });
+  const bridge = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.007, 6, 14, Math.PI), rimMat);
+  onFace(bridge, 0, 0.0, 0.05);
+  const brows = [-1, 1].map((s) => {
+    const b = new THREE.Mesh(new THREE.CapsuleGeometry(male ? 0.017 : 0.011, male ? 0.07 : 0.06, 4, 8), flat(0x2b1d14));
+    b.rotation.z = Math.PI / 2 + 0.12 * s;
+    const g = new THREE.Group();
+    g.add(b);
+    onFace(g, 0.108 * s, 0.085, 0.03);
+    g.userData.side = s;
+    return g;
+  });
+  const nose = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.042, 16, 12), toon(C.skinDark)), 1.05);
+  nose.scale.set(1, 0.85, 0.9);
+  onFace(nose, 0, -0.085, 0.012);
+  const mouthOpen = new THREE.Mesh(new THREE.CircleGeometry(0.032, 24), flat(C.mouth));
+  const teeth = new THREE.Mesh(new THREE.CircleGeometry(0.028, 18, 0, Math.PI), flat(0xffffff));
+  teeth.scale.y = 0.45;
+  teeth.position.set(0, 0.004, 0.001);
+  mouthOpen.add(teeth);
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.0075, 6, 22, Math.PI), flat(0x5a2a2a));
+  smile.rotation.z = Math.PI;
+  const mouth = new THREE.Group();
+  mouth.add(mouthOpen, smile);
+  onFace(mouth, 0, -0.165, 0.002);
+  const blush = [-1, 1].map((s) => onFace(new THREE.Mesh(new THREE.CircleGeometry(0.04, 20), flat(C.blush, { transparent: true, opacity: 0.25 })), 0.19 * s, -0.11, 0.002));
+  blush.forEach((b) => { b.scale.y = 0.55; });
+
+  // arms in suit sleeves with shirt cuffs and three cuff buttons
+  ['left', 'right'].forEach((side) => {
+    const s = side === 'left' ? 1 : -1;
+    const upper = mk(side + 'UpperArm', chest, 0.2 * s, 0.22, 0);
+    const u = withOutline(new THREE.Mesh(new THREE.CapsuleGeometry(0.062, 0.18, 6, 12), suitMat));
+    u.rotation.z = Math.PI / 2;
+    u.position.x = 0.12 * s;
+    upper.add(u);
+    const lower = mk(side + 'LowerArm', upper, 0.27 * s, 0, 0);
+    const l = withOutline(new THREE.Mesh(new THREE.CapsuleGeometry(0.057, 0.15, 6, 12), suitMat));
+    l.rotation.z = Math.PI / 2;
+    l.position.x = 0.1 * s;
+    lower.add(l);
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 16), shirtMat);
+    cuff.rotation.z = Math.PI / 2;
+    cuff.position.x = 0.215 * s;
+    lower.add(cuff);
+    [0.13, 0.155, 0.18].forEach((x) => {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 6), tieMat);
+      b.position.set(x * s, -0.03, 0.045);
+      lower.add(b);
+    });
+    const hand = mk(side + 'Hand', lower, 0.27 * s, 0, 0);
+    hand.add(withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.056, 16, 12), toon(C.skin))));
+  });
+
+  // trousers and polished shoes
+  ['left', 'right'].forEach((side) => {
+    const s = side === 'left' ? 1 : -1;
+    const leg = mk(side + 'UpperLeg', hips, 0.09 * s, 0, 0);
+    const m = withOutline(new THREE.Mesh(new THREE.CapsuleGeometry(0.078, 0.46, 6, 12), toon(C.pants)));
+    m.position.y = -0.31;
+    leg.add(m);
+    const shoe = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.085, 16, 12), toon(C.shoe)));
+    shoe.scale.set(0.95, 0.55, 1.45);
+    shoe.position.set(0, -0.64, 0.05);
+    leg.add(shoe);
+  });
+  const waist = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.14, 22), toon(C.pants)));
+  waist.position.y = -0.02;
+  hips.add(waist);
+  const hem = new THREE.Mesh(new THREE.CylinderGeometry(male ? 0.203 : 0.213, 0.205, 0.08, 24), suitMat);
+  hem.position.y = 0.05;
+  hips.add(hem);
+
+  return {
+    kind: 'default',
+    style: 'office',
+    gender: male ? 'male' : 'female',
+    root,
+    bones,
+    headTop: HY + 0.36,
+    headRadius: 0.32,
+    face: { eyes, brows, mouthOpen, smile, blush, mouth },
+    hoodie: { main: tieMat, dark: pocketMat, baseMain: C.tie, baseDark: C.tie },
+  };
+}
+
 // ---------------- props unlocked by level ----------------
 function buildProp(id, r) {
   const g = new THREE.Group();
@@ -674,7 +956,7 @@ export class Avatar {
         console.warn('Could not load the 3D avatar, using the built-in one:', err.message);
       }
     }
-    if (!model) model = style === 'anime' ? buildDefaultCharacter(gender) : buildBearCharacter(gender);
+    if (!model) model = style === 'anime' ? buildDefaultCharacter(gender) : style === 'office' ? buildOfficeCharacter(gender) : buildBearCharacter(gender);
     this.model = model;
     this.holder.add(model.root);
     this.normalize();
