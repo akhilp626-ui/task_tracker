@@ -13,7 +13,9 @@ const { actions, NO_UNDO, clone } = require('./actions.js');
 const { Scheduler } = require('./scheduler.js');
 const { TeamClient } = require('./team.js');
 const ai = require('./ai.js');
+const { sendWebhooks } = require('./webhook.js');
 const T = require('../renderer/shared/time.js');
+const I = require('../renderer/shared/insights.js');
 const { createMailbox } = require('./mail.js');
 const P = require('../renderer/shared/parse.js');
 
@@ -86,7 +88,16 @@ function safeRun(name, payload) {
 async function runTeamAction(name, payload) {
   const r = await team.action(name, payload);
   broadcastState();
-  for (const ev of r.events || []) broadcast('event', ev);
+  for (const ev of r.events || []) {
+    broadcast('event', ev);
+    if (ev.type === 'standup-posted' && ev.standup) {
+      const su = ev.standup;
+      sendWebhooks(S().settings.webhooks, 'standup', {
+        title: `📣 Stand-up (${(S().me && S().me.name) || 'Team'})`,
+        text: `Yesterday:\n${su.yesterday || '-'}\n\nToday:\n${su.today || '-'}${su.blockers ? `\n\nBlockers:\n${su.blockers}` : ''}`,
+      });
+    }
+  }
   if (name === 'setSettings') applySettings();
   return r.result;
 }
@@ -104,7 +115,16 @@ function runAction(name, payload) {
   if (name === 'importData') store.replace(store.state);
   store.save();
   broadcastState();
-  for (const ev of events) broadcast('event', ev);
+  for (const ev of events) {
+    broadcast('event', ev);
+    if (ev.type === 'standup-posted' && ev.standup) {
+      const su = ev.standup;
+      sendWebhooks(store.state.settings.webhooks, 'standup', {
+        title: '📣 Morning Stand-up',
+        text: `Yesterday:\n${su.yesterday || '-'}\n\nToday:\n${su.today || '-'}${su.blockers ? `\n\nBlockers:\n${su.blockers}` : ''}`,
+      });
+    }
+  }
   if (name === 'setSettings') applySettings();
   return result;
 }
@@ -161,6 +181,7 @@ function notify(alert) {
     store.save();
   }
   if (!alert.say) alert.say = String(alert.title || '').replace(/^\W+\s*/, '') + (alert.body ? ': ' + alert.body : '');
+  if (alert.kind === 'sla') sendWebhooks(S().settings.webhooks, 'sla', { title: alert.title, text: alert.body || alert.say });
   showToast(alert);
   if (companionWin && !companionWin.isDestroyed() && S().settings.companion.enabled) {
     if (!companionWin.isVisible()) showCompanion(true);
@@ -670,6 +691,44 @@ function registerIpc() {
     });
   });
 
+  ipcMain.handle('ai:decompose', async (_e, taskId) => {
+    const s = S();
+    const task = s.tasks.find((t) => t.id === taskId) || (s.teamTasks || []).find((t) => t.id === taskId);
+    if (!task) throw new Error('Task not found.');
+    const key = getApiKey();
+    if (key) {
+      try {
+        const res = await ai.decompose({ apiKey: key, model: s.settings.ai.model, task });
+        if (res.steps && res.steps.length) return { ...res, source: 'ai' };
+      } catch {}
+    }
+    return { steps: I.offlineDecompose(task), estimateMinutes: null, source: 'offline' };
+  });
+
+  ipcMain.handle('ai:draft-update', async (_e, taskId) => {
+    const s = S();
+    const task = s.tasks.find((t) => t.id === taskId) || (s.teamTasks || []).find((t) => t.id === taskId);
+    if (!task) throw new Error('Task not found.');
+    const mins = (s.timeLog || []).filter((e) => e.taskId === task.id).reduce((a, e) => a + e.minutes, 0);
+    const key = getApiKey();
+    if (key) {
+      try {
+        const text = await ai.draftUpdate({ apiKey: key, model: s.settings.ai.model, task, minutes: mins, notes: task.notes });
+        if (text) return { text, source: 'ai' };
+      } catch {}
+    }
+    return { text: I.offlineClientUpdate(task, s.timeLog), source: 'offline' };
+  });
+
+  ipcMain.handle('webhook:test', async () => {
+    return sendWebhooks(S().settings.webhooks, 'test', {
+      title: '🔔 Task Tracker Webhook Test',
+      text: 'Your Slack / Teams webhook connection is working!',
+    });
+  });
+
+  ipcMain.handle('clipboard:read', () => ({ text: clipboard.readText() || '' }));
+
   ipcMain.on('companion:interactive', (_e, v) => {
     if (!companionWin || companionWin.isDestroyed()) return;
     if (v) companionWin.setIgnoreMouseEvents(false);
@@ -688,6 +747,58 @@ function registerIpc() {
     store.save();
   });
   ipcMain.on('companion:hide-for', (_e, minutes) => hideCompanionFor(minutes));
+  let chatLayout = { chat: false, expanded: false, resizeBase: null };
+  function applyCompanionChatBounds(w, h) {
+    if (!companionWin || companionWin.isDestroyed()) return;
+    const cur = companionWin.getBounds();
+    const area = screen.getDisplayNearestPoint({ x: cur.x + cur.width, y: cur.y + cur.height }).workArea;
+    const nw = Math.min(Math.max(300, Math.round(w)), area.width - 20);
+    const nh = Math.min(Math.max(360, Math.round(h)), area.height - 20);
+    const right = cur.x + cur.width;
+    const bottom = cur.y + cur.height;
+    const nx = Math.max(area.x + 10, Math.min(right - nw, area.x + area.width - nw - 10));
+    const ny = Math.max(area.y + 10, Math.min(bottom - nh, area.y + area.height - nh));
+    companionWin.setBounds({ x: Math.round(nx), y: Math.round(ny), width: nw, height: nh });
+  }
+  ipcMain.on('companion:layout', (_e, l = {}) => {
+    if (!companionWin || companionWin.isDestroyed()) return;
+    const wasChat = chatLayout.chat;
+    chatLayout.chat = !!l.chat;
+    if (chatLayout.chat && !wasChat) {
+      const saved = store.state.settings.companion.chatSize || { w: 420, h: 580 };
+      applyCompanionChatBounds(saved.w, saved.h);
+    } else if (!chatLayout.chat && wasChat) {
+      chatLayout.expanded = false;
+      companionWin.setBounds(companionBounds());
+    }
+  });
+  ipcMain.on('companion:expand-chat', (_e, v) => {
+    if (!chatLayout.chat) return;
+    chatLayout.expanded = !!v;
+    if (chatLayout.expanded) applyCompanionChatBounds(660, 720);
+    else {
+      const saved = store.state.settings.companion.chatSize || { w: 420, h: 580 };
+      applyCompanionChatBounds(saved.w, saved.h);
+    }
+  });
+  ipcMain.on('companion:resize-chat', (_e, d = {}) => {
+    if (!companionWin || companionWin.isDestroyed()) return;
+    if (d.phase === 'start' || !chatLayout.resizeBase) {
+      chatLayout.expanded = false;
+      chatLayout.resizeBase = companionWin.getBounds();
+    }
+    if (d.phase === 'move' || d.phase === 'end') {
+      const w = chatLayout.resizeBase.width - (d.dx || 0);
+      const h = chatLayout.resizeBase.height - (d.dy || 0);
+      applyCompanionChatBounds(w, h);
+      if (d.phase === 'end') {
+        const b = companionWin.getBounds();
+        store.state.settings.companion.chatSize = { w: b.width, h: b.height };
+        store.save();
+        chatLayout.resizeBase = null;
+      }
+    }
+  });
   ipcMain.handle('companion:choose-avatar', async () => {
     const { filePaths } = await dialog.showOpenDialog({
       title: 'Choose your VRM avatar',

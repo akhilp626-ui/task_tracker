@@ -37,7 +37,10 @@
     return {
       tasks: [], timeLog: [], reminders: [], notifications: [],
       timesheet: { daily: {}, weekly: {}, snoozeUntil: null },
-      game: { xp: 140, streak: 4, bestStreak: 6, lastDoneDay: null, badges: ['first_task', 'streak_3'], doneByDay: {}, focusSessions: 3, timesheetStreak: 2, kudosReceived: 0, standups: 0 },
+        game: { xp: 140, coins: 120, streak: 4, bestStreak: 6, lastDoneDay: null, badges: ['first_task', 'streak_3'], doneByDay: {}, focusSessions: 3, timesheetStreak: 2, kudosReceived: 0, standups: 0, ownedItems: [], equippedDesk: [], streakFreezes: 1, bounties: { day: null, claimed: [] }, bountiesClaimed: 0 },
+      templates: [
+        { id: 'tpl1', name: 'Incident Triage', icon: '🚨', title: 'Investigate & resolve client incident', priority: 'high', estimateMinutes: 45, tags: ['support'], subtasks: ['Check error logs', 'Reproduce issue', 'Apply fix / workaround', 'Update client'], ticketSystem: 'Acme', slaHours: 4, dueOffsetDays: 0 },
+      ],
       meta: { created: new Date().toISOString(), dismissedTips: [] },
       stats: { moves: [] }, standups: {}, moods: {},
       settings: {
@@ -45,8 +48,10 @@
         morningSummary: '09:00', streakSaver: '20:00', focusMinutes: 25, breakMinutes: 5, startWithWindows: false,
         timesheet: { dailyEnabled: true, dailyTime: '17:30', dailyDays: [1, 2, 3, 4, 5], weeklyEnabled: true, weeklyDay: 5, weeklyTime: '16:00', repeatMinutes: 30, workdayEnd: '21:00', url: '' },
         profile: { gender: '', shareFocus: true }, moodCheckin: true, standupCard: true, calendar: { icsUrl: '' },
-        companion: { enabled: true, look: 'auto', outfit: 'auto', name: 'Todo', personality: 'cheerful', size: 'small', voice: '', rate: 1, pitch: 1.15, volume: 1, mute: true, vrmFile: '' },
+        companion: { enabled: true, character: 'bear', look: 'auto', outfit: 'auto', hoodieColor: '', deskMode: false, name: 'Todo', personality: 'cheerful', size: 'small', voice: '', rate: 1, pitch: 1.15, volume: 1, mute: true, vrmFile: '' },
         ai: { hasKey: false, model: 'claude-opus-5-5' },
+        webhooks: { slackUrl: '', teamsUrl: '', onStandup: true, onSlaWarn: true, onChallengeWin: true },
+        workdayMinutes: 480,
         tickets: { systems: [{ id: 's1', name: 'Acme', url: 'https://acme.service-now.com/nav_to.do?uri=incident.do?sysparm_query=number={id}' }] },
       },
     };
@@ -93,8 +98,21 @@
     exportData: async () => false, importData: async () => false, quickAddClose: () => {},
     emit: (e) => emit('event', e), alertAction: async (a) => { if (a.type === 'timesheet-done') run('markTimesheet', { kind: a.kind }); },
     aiChat: async () => { throw new Error('AI chat works in the desktop app.'); }, aiSetKey: async () => false,
+    aiDecompose: async (taskId) => {
+      await ready;
+      const t = state.tasks.find((x) => x.id === taskId);
+      return { steps: t ? window.TTInsights.offlineDecompose(t) : [], estimateMinutes: null, source: 'offline' };
+    },
+    aiDraftUpdate: async (taskId) => {
+      await ready;
+      const t = state.tasks.find((x) => x.id === taskId);
+      return { text: t ? window.TTInsights.offlineClientUpdate(t, state.timeLog) : '', source: 'offline' };
+    },
+    testWebhook: async () => ({ sent: 0 }),
+    readClipboard: async () => { try { return { text: await navigator.clipboard.readText() }; } catch { return { text: '' }; } },
     companion: {
       setInteractive: () => {}, dragStart: () => {}, dragEnd: () => {}, hideFor: () => {},
+      resizeChat: () => {}, expandChat: () => {},
       chooseAvatar: async () => false, resetAvatar: async () => false, avatarUrl: async () => null, focusInput: () => {},
       onAlert: on('alert'), onCursor: on('cursor'), onSay: on('say'), onReloadAvatar: on('reload'), onOpenChat: on('chat'),
     },

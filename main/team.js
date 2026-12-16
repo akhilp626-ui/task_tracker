@@ -2,6 +2,7 @@
 // Plain Node (no Electron imports) so it can be tested on its own.
 const fs = require('fs');
 const path = require('path');
+const { actions } = require('./actions.js');
 
 const COOKIE = 'tt_session';
 
@@ -34,10 +35,13 @@ class TeamClient {
     this.o = o;
     this.file = path.join(o.dir, 'team.json');
     this.cacheFile = path.join(o.dir, 'team-cache.json');
+    this.queueFile = path.join(o.dir, 'team-queue.json');
     this.url = '';
     this.username = '';
     this.token = '';
     this.state = null;
+    this.queue = [];
+    this.flushing = false;
     this.status = 'off';
     this.stream = null;
     this.retry = null;
@@ -54,6 +58,7 @@ class TeamClient {
       url: this.url,
       username: this.username,
       status: this.status,
+      queued: this.queue.length,
       me: this.state && this.state.me,
     };
   }
@@ -69,7 +74,20 @@ class TeamClient {
       try {
         this.state = JSON.parse(fs.readFileSync(this.cacheFile, 'utf8')); // offline copy until the server answers
       } catch {}
+      try {
+        const q = JSON.parse(fs.readFileSync(this.queueFile, 'utf8'));
+        if (Array.isArray(q)) this.queue = q;
+      } catch {}
     }
+  }
+
+  saveQueue() {
+    try {
+      fs.mkdirSync(this.o.dir, { recursive: true });
+      const tmp = this.queueFile + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(this.queue));
+      fs.renameSync(tmp, this.queueFile);
+    } catch {}
   }
 
   persist() {
@@ -103,7 +121,9 @@ class TeamClient {
       });
     } catch {
       this.setStatus('offline');
-      throw new Error("Can't reach the team server. Check your connection and try again.");
+      const err = new Error("Can't reach the team server. Check your connection and try again.");
+      err.offline = true;
+      throw err;
     }
     let data = null;
     try { data = await res.json(); } catch {}
@@ -161,13 +181,46 @@ class TeamClient {
     this.stop();
     this.token = '';
     this.state = null;
+    this.queue = [];
     try { fs.unlinkSync(this.cacheFile); } catch {}
+    try { fs.unlinkSync(this.queueFile); } catch {}
     try { this.persist(); } catch {}
     this.setStatus('signed-out', quiet ? 'quiet' : '');
   }
 
   // ---------- data ----------
+  async flushQueue() {
+    if (this.flushing || !this.queue.length || !this.connected) return 0;
+    this.flushing = true;
+    let flushed = 0;
+    try {
+      while (this.queue.length) {
+        const item = this.queue[0];
+        try {
+          const { data } = await this.request('POST', '/api/action', { name: item.name, payload: item.payload });
+          this.state = data.state;
+          this.queue.shift();
+          this.saveQueue();
+          flushed++;
+        } catch (err) {
+          if (err.offline) break;
+          // Server rejected this stale/invalid item; drop it so it doesn't block the queue
+          this.queue.shift();
+          this.saveQueue();
+        }
+      }
+      if (flushed) {
+        this.saveCache();
+        this.o.onState(this.state);
+      }
+    } finally {
+      this.flushing = false;
+    }
+    return flushed;
+  }
+
   async refresh() {
+    await this.flushQueue();
     const { data } = await this.request('GET', '/api/state');
     this.state = data;
     this.saveCache();
@@ -181,10 +234,22 @@ class TeamClient {
   }
 
   async action(name, payload) {
-    const { data } = await this.request('POST', '/api/action', { name, payload });
-    this.state = data.state;
-    this.saveCache();
-    return data; // {result, events, state}
+    try {
+      if (this.queue.length) await this.flushQueue();
+      const { data } = await this.request('POST', '/api/action', { name, payload });
+      this.state = data.state;
+      this.saveCache();
+      return data; // {result, events, state}
+    } catch (err) {
+      if (!err.offline || !this.state || !actions[name] || name === 'importData') throw err;
+      // Offline mutation queue: apply optimistically to cached state & queue for reconnect
+      const events = [];
+      const result = actions[name](this.state, payload || {}, events);
+      this.queue.push({ name, payload, queuedAt: new Date().toISOString() });
+      this.saveQueue();
+      this.saveCache();
+      return { result, events, state: this.state, queued: true };
+    }
   }
 
   async undo() {
@@ -207,7 +272,7 @@ class TeamClient {
 
   // team features (kudos, focus room, challenges, stand-ups, mood, calendar)
   async api(method, p, body) {
-    if (!/^\/api\/(kudos|focus|challenges(\/[\w-]+)?|standups|mood-trend|calendar|mail(\/(connect|disconnect|suggestions))?)(\?[\w=&%.:-]*)?$/.test(p) || !['GET', 'POST', 'DELETE'].includes(method)) throw new Error('Bad request.');
+    if (!/^\/api\/(kudos|focus(\/react)?|challenges(\/[\w-]+)?|standups|mood-trend|calendar|mail(\/(connect|disconnect|suggestions))?|ai\/(decompose|draft-update)|webhook\/test)(\?[\w=&%.:-]*)?$/.test(p) || !['GET', 'POST', 'DELETE'].includes(method)) throw new Error('Bad request.');
     const { data } = await this.request(method, p, body);
     return data;
   }
@@ -287,7 +352,9 @@ class TeamClient {
     }
     if (type === 'changed' || type === 'users') this.refreshSoon();
     else if (type === 'focus' || type === 'challenges') this.o.onEvent && this.o.onEvent({ type: 'team-' + type });
-    else if (type === 'alert') {
+    else if (type === 'focus-react') {
+      try { this.o.onEvent && this.o.onEvent({ type: 'focus-react', ...JSON.parse(data) }); } catch {}
+    } else if (type === 'alert') {
       try { this.o.onAlert(JSON.parse(data)); } catch {}
       this.refreshSoon();
     }

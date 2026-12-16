@@ -7,7 +7,7 @@
       "runtimeArgs": [
         "tools/dev-server.js"
       ],
-      "port": 5173
+      "port": 5180
     },
     {
       "name": "web-server",

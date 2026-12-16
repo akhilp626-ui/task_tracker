@@ -51,6 +51,9 @@
     es.addEventListener('changed', refreshSoon);
     es.addEventListener('users', refreshSoon);
     ['focus', 'challenges'].forEach((k) => es.addEventListener(k, () => emit('event', { type: 'team-' + k }, true)));
+    es.addEventListener('focus-react', (e) => {
+      try { emit('event', { type: 'focus-react', ...JSON.parse(e.data) }, true); } catch {}
+    });
     es.addEventListener('alert', (e) => {
       const alert = JSON.parse(e.data);
       browserNotify(alert);
@@ -103,21 +106,61 @@
     window.addEventListener('pointermove', (e) => listeners.cursor.forEach((f) => f({ x: e.clientX, y: e.clientY, w: innerWidth, h: innerHeight })));
   }
 
+  const QKEY = 'tt_offline_queue';
+  const loadQ = () => { try { return JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch { return []; } };
+  const saveQ = (q) => { try { localStorage.setItem(QKEY, JSON.stringify(q)); } catch {} };
+  async function flushQueue() {
+    if (inFrame) return 0;
+    const q = loadQ();
+    if (!q.length) return 0;
+    let sent = 0;
+    while (q.length) {
+      const item = q[0];
+      try {
+        const r = await call('POST', '/api/action', { name: item.name, payload: item.payload });
+        q.shift();
+        saveQ(q);
+        sent++;
+        lastState = r.state;
+      } catch (e) {
+        if (e.message && /Failed to fetch|NetworkError|Load failed|fetch/i.test(e.message)) break;
+        q.shift();
+        saveQ(q);
+      }
+    }
+    if (sent && lastState) emit('state', lastState);
+    return sent;
+  }
+  if (!inFrame) window.addEventListener('online', () => { flushQueue().then((n) => n && emit('event', { type: 'queue-flushed', count: n })); });
+
   window.tt = {
     web: true,
     inFrame,
     setPeer: (w) => { peerWin = w; },
     getState: async () => {
+      await flushQueue();
       const s = await call('GET', '/api/state');
       connect();
       return s;
     },
     action: async (name, payload) => {
-      const r = await call('POST', '/api/action', { name, payload });
-      emit('state', r.state);
-      (r.events || []).forEach((ev) => emit('event', ev));
-      return r.result;
+      try {
+        await flushQueue();
+        const r = await call('POST', '/api/action', { name, payload });
+        emit('state', r.state);
+        (r.events || []).forEach((ev) => emit('event', ev));
+        return r.result;
+      } catch (err) {
+        const net = err instanceof TypeError || /Failed to fetch|NetworkError|Load failed/i.test(err.message || '');
+        if (!net || inFrame) throw err;
+        const q = loadQ();
+        q.push({ name, payload, queuedAt: new Date().toISOString() });
+        saveQ(q);
+        emit('event', { type: 'queued-offline', count: q.length });
+        return null;
+      }
     },
+    queueCount: () => loadQ().length,
     undo: async () => {
       const r = await call('POST', '/api/undo', {});
       emit('state', r.state);
@@ -145,6 +188,10 @@
     alertAction,
     aiChat: async () => { throw new Error('Chat with Todo is available in the desktop app.'); },
     aiSetKey: async () => false,
+    aiDecompose: (taskId) => call('POST', '/api/ai/decompose', { taskId }),
+    aiDraftUpdate: (taskId) => call('POST', '/api/ai/draft-update', { taskId }),
+    testWebhook: () => call('POST', '/api/webhook/test', {}),
+    readClipboard: async () => { try { return { text: await navigator.clipboard.readText() }; } catch { return { text: '' }; } },
     companion: {
       setInteractive: (v) => post({ kind: 'interactive', v }),
       dragStart: () => post({ kind: 'drag-start' }),
@@ -152,6 +199,8 @@
       dragEnd: () => post({ kind: 'drag-end' }),
       hideFor: (minutes) => post({ kind: 'hide', minutes }),
       layout: (l) => post({ kind: 'layout', ...l }),
+      resizeChat: (d) => post({ kind: 'resize-chat', ...d }),
+      expandChat: (v) => post({ kind: 'expand-chat', v }),
       chooseAvatar: async () => false,
       resetAvatar: async () => false,
       avatarUrl: async () => null,

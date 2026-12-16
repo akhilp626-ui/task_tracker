@@ -148,6 +148,8 @@
     { id: 'santa_hat', name: 'Festive hat', icon: '🎅', how: 'December only', season: true, ok: (s, d) => d.getMonth() === 11 },
     { id: 'marigold', name: 'Marigold garland', icon: '🪔', how: 'Festival season (October to mid-November)', season: true, ok: (s, d) => d.getMonth() === 9 || (d.getMonth() === 10 && d.getDate() <= 15) },
     { id: 'new_year', name: 'New Year hat', icon: '🎆', how: 'First week of January', season: true, ok: (s, d) => d.getMonth() === 0 && d.getDate() <= 7 },
+    { id: 'glasses', name: 'Round Glasses', icon: '🤓', how: 'Buy in Todo\'s Shop', ok: (s) => ((s.game && s.game.ownedItems) || []).includes('prop_glasses') },
+    { id: 'halo', name: 'Angel Halo', icon: '😇', how: 'Buy in Todo\'s Shop', ok: (s) => ((s.game && s.game.ownedItems) || []).includes('prop_halo') },
   ];
   let G = null;
   const lvl = (s) => { G = G || (typeof require === 'function' ? require('./game.js') : self.TTGame); return G.levelFromXp(s.game.xp); };
@@ -223,5 +225,138 @@
     return out.slice(0, 12);
   }
 
-  return { weeklyRecap, recapText, suggestions, keyOf, sla, OUTFITS, unlockedOutfits, outfitFor, emailTasks, DAY_NAMES };
+  // ---------- dependencies / waiting on ----------
+  function isBlocked(task, allTasks = []) {
+    if (!task || task.status === 'done') return false;
+    if (task.waitingOn && String(task.waitingOn).trim()) return true;
+    const ids = Array.isArray(task.blockedBy) ? task.blockedBy : [];
+    if (!ids.length) return false;
+    return ids.some((bid) => {
+      const b = allTasks.find((x) => x.id === bid);
+      return b && b.status !== 'done';
+    });
+  }
+
+  function blockerSummary(task, allTasks = []) {
+    const parts = [];
+    if (task.waitingOn && String(task.waitingOn).trim()) parts.push(String(task.waitingOn).trim());
+    (task.blockedBy || []).forEach((bid) => {
+      const b = allTasks.find((x) => x.id === bid);
+      if (b && b.status !== 'done') parts.push(b.title);
+    });
+    return parts;
+  }
+
+  // ---------- daily capacity ----------
+  function dailyCapacity(tasks, workdayMinutes = 480, now = new Date()) {
+    const todayKey = T.dayKey(now);
+    const dueToday = (tasks || []).filter((t) => t.status !== 'done' && (T.isDueToday(t, now) || T.isOverdue(t, now)));
+    const plannedMinutes = dueToday.reduce((sum, t) => sum + (Number(t.estimateMinutes) || 30), 0);
+    const explicitCount = dueToday.filter((t) => Number(t.estimateMinutes) > 0).length;
+    const cap = Math.max(60, Number(workdayMinutes) || 480);
+    return { plannedMinutes, capacityMinutes: cap, pct: Math.round((plannedMinutes / cap) * 100), taskCount: dueToday.length, explicitCount };
+  }
+
+  // ---------- Monthly Wrapped ----------
+  function monthlyWrapped(state, monthOffset = 0, now = new Date()) {
+    const ref = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+    const ym = `${ref.getFullYear()}-${String(ref.getMonth() + 1).padStart(2, '0')}`;
+    const label = ref.toLocaleDateString([], { month: 'long', year: 'numeric' });
+    const tasks = state.tasks || [];
+    const done = tasks.filter((t) => t.status === 'done' && t.completedAt && T.dayKey(t.completedAt).startsWith(ym));
+    const log = (state.timeLog || []).filter((e) => e.date && e.date.startsWith(ym));
+    const minutes = log.reduce((a, e) => a + e.minutes, 0);
+    const focusSessions = log.filter((e) => e.source === 'focus').length;
+
+    const tagCounts = {};
+    done.forEach((t) => (t.tags || []).forEach((g) => (tagCounts[g] = (tagCounts[g] || 0) + 1)));
+    const topTag = Object.entries(tagCounts).sort((a, b) => b[1] - a[1])[0] || null;
+
+    const clientCounts = {};
+    done.filter((t) => t.ticket && t.ticket.system).forEach((t) => { const s = t.ticket.system; clientCounts[s] = (clientCounts[s] || 0) + 1; });
+    const topClient = Object.entries(clientCounts).sort((a, b) => b[1] - a[1])[0] || null;
+
+    const hours = Array(24).fill(0);
+    done.forEach((t) => hours[new Date(t.completedAt).getHours()]++);
+    const peakHour = hours.some((n) => n > 0) ? hours.indexOf(Math.max(...hours)) : null;
+
+    const weekdays = Array(7).fill(0);
+    done.forEach((t) => weekdays[new Date(t.completedAt).getDay()]++);
+    const bestWeekday = weekdays.some((n) => n > 0) ? DAY_NAMES[weekdays.indexOf(Math.max(...weekdays))] : null;
+
+    const slaTasks = done.filter((t) => t.ticket && t.ticket.slaDue);
+    const slaKept = slaTasks.filter((t) => new Date(t.completedAt) <= new Date(t.ticket.slaDue)).length;
+    const withDue = done.filter((t) => t.due);
+    const onTime = withDue.filter((t) => new Date(t.completedAt) <= new Date(t.due)).length;
+
+    return {
+      ym, label,
+      done: done.length,
+      highDone: done.filter((t) => t.priority === 'high').length,
+      minutes,
+      focusSessions,
+      topTag: topTag ? { name: topTag[0], count: topTag[1] } : null,
+      topClient: topClient ? { name: topClient[0], count: topClient[1] } : null,
+      peakHour,
+      bestWeekday,
+      onTimePct: withDue.length ? Math.round((onTime / withDue.length) * 100) : null,
+      slaPct: slaTasks.length ? Math.round((slaKept / slaTasks.length) * 100) : null,
+      ticketsClosed: done.filter((t) => t.ticket && t.ticket.number).length,
+      kudosReceived: (state.game && state.game.kudosReceived) || 0,
+      bestStreak: (state.game && state.game.bestStreak) || 0,
+      xp: (state.game && state.game.xp) || 0,
+      level: lvl(state),
+    };
+  }
+
+  // ---------- offline task breakdown & client update helpers ----------
+  function offlineDecompose(task) {
+    const title = String((task && task.title) || '').trim();
+    const notes = String((task && (task.notes || (task.ticket && task.ticket.description))) || '').trim();
+    const existing = new Set(((task && task.subtasks) || []).map((s) => s.title.toLowerCase()));
+    const steps = [];
+    // If notes contain bullet/numbered lines or sentences, extract them first
+    if (notes) {
+      notes.split(/\n+/).map((l) => l.replace(/^[\s•*\-\d.)]+/, '').trim()).filter((l) => l.length > 4 && l.length < 120)
+        .slice(0, 5).forEach((l) => steps.push(l.charAt(0).toUpperCase() + l.slice(1)));
+    }
+    if (steps.length < 2) {
+      if (task && task.ticket && task.ticket.number) {
+        steps.push(`Reproduce & review logs for ${task.ticket.number}`, 'Identify root cause / resolution steps', 'Verify fix & update ticket status', 'Send summary update to client');
+      } else if (/report|doc|slides|demo|presentation|write/i.test(title)) {
+        steps.push('Gather key data & outline points', 'Create first draft', 'Review, polish & share');
+      } else if (/review|audit|check|test/i.test(title)) {
+        steps.push('Check current status & recent errors', 'Document findings', 'Confirm follow-ups or sign off');
+      } else {
+        steps.push(`Scope requirements for "${title.slice(0, 40)}"`, 'Execute core work', 'Double-check & mark complete');
+      }
+    }
+    return steps.filter((s) => !existing.has(s.toLowerCase())).slice(0, 6);
+  }
+
+  function offlineClientUpdate(task, timeLog = []) {
+    const tk = task.ticket || {};
+    const ref = tk.number ? `[${tk.number}] ` : '';
+    const mins = (timeLog || []).filter((e) => e.taskId === task.id).reduce((a, e) => a + e.minutes, 0);
+    const doneSubs = (task.subtasks || []).filter((s) => s.done).map((s) => s.title);
+    const openSubs = (task.subtasks || []).filter((s) => !s.done).map((s) => s.title);
+    const statusLabel = task.status === 'done' ? 'Completed / Resolved' : tk.status || (task.waitingOn ? `Waiting (${task.waitingOn})` : task.status === 'doing' ? 'In Progress' : 'Scheduled');
+    const lines = [
+      `Hi team,`,
+      '',
+      `Here is a quick update on ${ref}${task.title}:`,
+      `• Current status: ${statusLabel}`,
+    ];
+    if (doneSubs.length) lines.push(`• Completed: ${doneSubs.join('; ')}`);
+    if (openSubs.length && task.status !== 'done') lines.push(`• Next steps: ${openSubs.slice(0, 3).join('; ')}`);
+    if (mins > 0) lines.push(`• Time invested so far: ${T.minutesToText(mins)}`);
+    if (task.due && task.status !== 'done') lines.push(`• Target completion: ${T.fmtDue(task.due)}`);
+    lines.push('', 'Please let me know if you need any additional details.', 'Best regards');
+    return lines.join('\n');
+  }
+
+  return {
+    weeklyRecap, recapText, suggestions, keyOf, sla, OUTFITS, unlockedOutfits, outfitFor, emailTasks, DAY_NAMES,
+    isBlocked, blockerSummary, dailyCapacity, monthlyWrapped, offlineDecompose, offlineClientUpdate,
+  };
 });

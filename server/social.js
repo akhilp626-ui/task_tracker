@@ -8,12 +8,13 @@ const ICS = require('../main/ics.js');
 const MIN_MOOD_ANSWERS = 3; // a day's team mood is shown only with at least this many answers
 
 function install(api, ctx) {
-  const { db, usersById, manages, canSee, can, notifyUser, broadcastAll, broadcastChange } = ctx;
+  const { db, usersById, manages, canSee, can, notifyUser, broadcastAll, broadcastChange, sendTo, onChallengeWon } = ctx;
   const holder = (t) => t.assigneeId || t.ownerId;
   const pic = (u) => (u.profile && u.profile.avatar) || '👤';
-  const award = (userId, badgeId, xp = 0) => {
+  const award = (userId, badgeId, xp = 0, coins = 0) => {
     const p = db.personal(userId);
     if (xp) p.game.xp += xp;
+    if (coins) p.game.coins = (p.game.coins || 0) + coins;
     const fresh = badgeId && !p.game.badges.includes(badgeId);
     if (fresh) p.game.badges.push(badgeId);
     db.savePersonal(userId, p);
@@ -67,10 +68,28 @@ function install(api, ctx) {
     res.json(list);
   });
   api.post('/focus', (req, res) => {
-    const m = Math.round(Number((req.body || {}).minutes));
-    if (!(m >= 1 && m <= 180)) return bad(res, 'Focus for 1 to 180 minutes.');
-    focusing.set(req.user.id, { since: new Date().toISOString(), endsAt: new Date(Date.now() + m * 60000).toISOString() });
+    const b = req.body || {};
+    let endsAt;
+    if (b.endsAt && !isNaN(new Date(b.endsAt))) {
+      const ms = new Date(b.endsAt).getTime() - Date.now();
+      if (!(ms >= 60000 && ms <= 180 * 60000)) return bad(res, 'Focus for 1 to 180 minutes.');
+      endsAt = new Date(b.endsAt).toISOString();
+    } else {
+      const m = Math.round(Number(b.minutes));
+      if (!(m >= 1 && m <= 180)) return bad(res, 'Focus for 1 to 180 minutes.');
+      endsAt = new Date(Date.now() + m * 60000).toISOString();
+    }
+    focusing.set(req.user.id, { since: new Date().toISOString(), endsAt });
     broadcastAll('focus');
+    res.json({ ok: true, endsAt });
+  });
+  api.post('/focus/react', (req, res) => {
+    const emoji = String((req.body || {}).emoji || '');
+    if (!['☕', '💪', '🔥', '👋', '🎧'].includes(emoji)) return bad(res, 'Pick a reaction.');
+    const payload = { from: req.user.name, fromId: req.user.id, emoji, at: new Date().toISOString() };
+    for (const [uid] of live()) {
+      if (uid !== req.user.id && sendTo) sendTo(uid, 'focus-react', payload);
+    }
     res.json({ ok: true });
   });
   api.delete('/focus', (req, res) => {
@@ -79,7 +98,7 @@ function install(api, ctx) {
     res.json({ ok: true });
   });
 
-  // ---------- team challenges ----------
+  // ---------- team challenges & boss fights ----------
   db.db.exec('CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
   const allChallenges = () => db.db.prepare('SELECT data FROM challenges').all().map((r) => JSON.parse(r.data));
   const saveChallenge = (c) => db.db.prepare('INSERT INTO challenges (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data').run(c.id, JSON.stringify(c));
@@ -87,6 +106,7 @@ function install(api, ctx) {
     finish: { label: (c) => `Finish ${c.target} tasks together`, unit: 'tasks' },
     clear_overdue: { label: () => 'Clear every overdue task', unit: 'overdue left' },
     timesheet: { label: () => 'Everyone updates their timesheet every workday', unit: '%' },
+    boss: { label: (c) => c.title || `Defeat Backlog Boss (${c.target} HP)`, unit: 'HP left' },
   };
   const members = (c, users) => [...users.values()].filter((x) => x.active && (!c.team || (x.team || '') === c.team));
   const overdueOf = (ids, tasks, now) => tasks.filter((t) => t.status !== 'done' && ids.has(holder(t)) && T.isOverdue(t, now)).length;
@@ -95,13 +115,33 @@ function install(api, ctx) {
     const people = members(c, users);
     const ids = new Set(people.map((x) => x.id));
     const ended = T.dayKey(now) > c.endDay;
-    let value, pct;
+    let value, pct, extra = {};
     if (c.kind === 'finish') {
       value = tasks.filter((t) => t.status === 'done' && ids.has(holder(t)) && t.completedAt && T.dayKey(t.completedAt) >= c.startDay && T.dayKey(t.completedAt) <= c.endDay).length;
       pct = Math.min(100, Math.round((value / c.target) * 100));
     } else if (c.kind === 'clear_overdue') {
       value = overdueOf(ids, tasks, now);
       pct = c.startOverdue ? Math.round(((c.startOverdue - Math.min(value, c.startOverdue)) / c.startOverdue) * 100) : value ? 0 : 100;
+    } else if (c.kind === 'boss') {
+      const dmgBy = new Map();
+      const hit = (uid, amt) => dmgBy.set(uid, (dmgBy.get(uid) || 0) + amt);
+      tasks.filter((t) => t.status === 'done' && ids.has(holder(t)) && t.completedAt && T.dayKey(t.completedAt) >= c.startDay && T.dayKey(t.completedAt) <= c.endDay)
+        .forEach((t) => {
+          let dmg = t.priority === 'high' ? 35 : t.priority === 'low' ? 15 : 20;
+          if (t.ticket && t.ticket.slaDue && new Date(t.completedAt) <= new Date(t.ticket.slaDue)) dmg += 15;
+          hit(holder(t), dmg);
+        });
+      for (const x of people) {
+        const logs = (db.personal(x.id).timeLog || []).filter((e) => e.source === 'focus' && e.date >= c.startDay && e.date <= c.endDay);
+        if (logs.length) hit(x.id, logs.length * 15);
+      }
+      const totalDmg = [...dmgBy.values()].reduce((a, b) => a + b, 0);
+      const hpMax = Math.max(50, Number(c.target) || 500);
+      value = Math.max(0, hpMax - totalDmg);
+      pct = Math.min(100, Math.round((totalDmg / hpMax) * 100));
+      const contributors = [...dmgBy.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5)
+        .map(([id, damage]) => { const u = users.get(id); return { id, name: u ? u.name : 'Teammate', avatar: u ? pic(u) : '👤', damage }; });
+      extra = { hpMax, damage: totalDmg, bossIcon: c.bossIcon || '🐉', contributors };
     } else {
       const days = [];
       for (let d = new Date(c.startDay + 'T12:00'); T.dayKey(d) <= c.endDay && T.dayKey(d) <= T.dayKey(now); d.setDate(d.getDate() + 1)) if (d.getDay() >= 1 && d.getDay() <= 5) days.push(T.dayKey(d));
@@ -111,7 +151,7 @@ function install(api, ctx) {
       pct = value;
     }
     const won = c.kind === 'timesheet' ? ended && pct >= 100 : pct >= 100;
-    return { ...c, label: c.title || KINDS[c.kind].label(c), people: people.length, value, pct, won, status: won ? 'won' : ended ? 'ended' : 'active' };
+    return { ...c, ...extra, label: c.title || KINDS[c.kind].label(c), people: people.length, value, pct, won, status: won ? 'won' : ended ? 'ended' : 'active' };
   }
   const canManage = (u, c) => c.createdBy === u.id || can(u, 'all');
   const sees = (u, c) => !c.team || (u.team || '') === c.team || (can(u, 'team') && (can(u, 'all') || !u.team || u.team === c.team));
@@ -124,10 +164,19 @@ function install(api, ctx) {
       if (!p.won) continue;
       c.awarded = new Date().toISOString();
       saveChallenge(c);
+      const isBoss = c.kind === 'boss';
       for (const x of members(c, users)) {
-        award(x.id, 'team_player', 50);
-        notifyUser(x.id, { kind: 'challenge', title: `🏆 Challenge won: ${p.label}`, body: '+50 XP for everyone on the team', say: `We did it! The team won the challenge "${p.label}"! 🏆`, mood: 'happy', gesture: 'dance' });
+        award(x.id, isBoss ? 'boss_slayer' : 'team_player', 50, isBoss ? 50 : 25);
+        if (isBoss) award(x.id, 'team_player', 0, 0);
+        notifyUser(x.id, {
+          kind: 'challenge',
+          title: isBoss ? `🐉 Boss defeated: ${p.label}!` : `🏆 Challenge won: ${p.label}`,
+          body: isBoss ? '+50 XP & +50 Coins for everyone!' : '+50 XP & +25 Coins for everyone on the team',
+          say: isBoss ? `Victory! The team defeated "${p.label}"! 🐉🏆` : `We did it! The team won the challenge "${p.label}"! 🏆`,
+          mood: 'happy', gesture: 'dance',
+        });
       }
+      if (onChallengeWon) onChallengeWon(c, p, users);
     }
   }
   api.get('/challenges', (req, res) => {
@@ -146,8 +195,9 @@ function install(api, ctx) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(endDay) || endDay < T.dayKey()) return bad(res, 'Choose an end date from today on.');
     const team = can(u, 'all') ? String(b.team || '').trim().slice(0, 60) : u.team || '';
     const target = Math.round(Number(b.target) || 0);
-    if (b.kind === 'finish' && !(target >= 1 && target <= 10000)) return bad(res, 'Set how many tasks to finish.');
-    const c = { id: require('crypto').randomUUID(), kind: b.kind, title: String(b.title || '').trim().slice(0, 80), target, team, startDay: T.dayKey(), endDay, createdBy: u.id, createdAt: new Date().toISOString() };
+    if ((b.kind === 'finish' || b.kind === 'boss') && !(target >= 1 && target <= 50000)) return bad(res, b.kind === 'boss' ? 'Set the boss HP (50–50000).' : 'Set how many tasks to finish.');
+    const bossIcon = ['🐉', '👾', '🤖', '🦖', '👹'].includes(b.bossIcon) ? b.bossIcon : '🐉';
+    const c = { id: require('crypto').randomUUID(), kind: b.kind, title: String(b.title || '').trim().slice(0, 80), target, bossIcon, team, startDay: T.dayKey(), endDay, createdBy: u.id, createdAt: new Date().toISOString() };
     if (c.kind === 'clear_overdue') c.startOverdue = overdueOf(new Set(members(c, usersById()).map((x) => x.id)), db.allTasks(), new Date());
     saveChallenge(c);
     for (const x of members(c, usersById())) if (x.id !== u.id) notifyUser(x.id, { kind: 'challenge', title: `🏁 New team challenge`, body: c.title || KINDS[c.kind].label(c), say: `${u.name} started a team challenge: ${c.title || KINDS[c.kind].label(c)}. Let's go! 💪`, mood: 'happy', gesture: 'point' });

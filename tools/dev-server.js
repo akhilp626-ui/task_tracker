@@ -19,4 +19,4 @@ http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
     res.end(data);
   });
-}).listen(5173, '127.0.0.1', () => console.log('Preview on http://127.0.0.1:5173'));
+}).listen(Number(process.env.PORT) || 5180, '127.0.0.1', function () { console.log('Preview on http://127.0.0.1:' + this.address().port); });

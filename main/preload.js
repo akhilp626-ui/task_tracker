@@ -47,9 +47,13 @@ contextBridge.exposeInMainWorld('tt', {
     deleteRole: (id) => ipcRenderer.invoke('team:admin', { method: 'DELETE', path: '/api/admin/roles/' + encodeURIComponent(id) }),
   },
 
-  // AI
+  // AI & integrations
   aiChat: (history) => ipcRenderer.invoke('ai:chat', history),
   aiSetKey: (key) => ipcRenderer.invoke('ai:set-key', key),
+  aiDecompose: (taskId) => ipcRenderer.invoke('ai:decompose', taskId),
+  aiDraftUpdate: (taskId) => ipcRenderer.invoke('ai:draft-update', taskId),
+  testWebhook: () => ipcRenderer.invoke('webhook:test'),
+  readClipboard: () => ipcRenderer.invoke('clipboard:read'),
 
   // companion
   companion: {
@@ -57,6 +61,9 @@ contextBridge.exposeInMainWorld('tt', {
     dragStart: () => ipcRenderer.send('companion:drag-start'),
     dragEnd: () => ipcRenderer.send('companion:drag-end'),
     hideFor: (minutes) => ipcRenderer.send('companion:hide-for', minutes),
+    layout: (l) => ipcRenderer.send('companion:layout', l),
+    resizeChat: (d) => ipcRenderer.send('companion:resize-chat', d),
+    expandChat: (v) => ipcRenderer.send('companion:expand-chat', v),
     chooseAvatar: () => ipcRenderer.invoke('companion:choose-avatar'),
     resetAvatar: () => ipcRenderer.invoke('companion:reset-avatar'),
     avatarUrl: () => ipcRenderer.invoke('companion:avatar-url'),

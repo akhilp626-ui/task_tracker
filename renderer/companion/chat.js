@@ -34,6 +34,9 @@ function listText(tasks, max = 4) {
 
 function nextTask(S) {
   const now = new Date();
+  const I = window.TTInsights;
+  const unblocked = open(S).filter((t) => !(I && I.isBlocked(t, S.tasks)));
+  const pool = unblocked.length ? unblocked : open(S);
   const score = (t) => {
     let s = PRI_W[t.priority] * 10;
     if (T.isOverdue(t, now)) s += 25;
@@ -41,7 +44,7 @@ function nextTask(S) {
     if (t.status === 'doing') s += 8;
     return s;
   };
-  return open(S).sort((a, b) => score(b) - score(a))[0];
+  return pool.sort((a, b) => score(b) - score(a))[0];
 }
 
 /**
@@ -226,6 +229,33 @@ export async function handleCommand(input, S, api) {
     const k = T.dayKey(T.addDays(now, 1));
     const list = open(S).filter((t) => t.due && T.dayKey(t.due) === k);
     return { text: list.length ? `Tomorrow: ${listText(list)}.` : 'Nothing planned for tomorrow yet.', gesture: 'clipboard', mood: 'happy' };
+  }
+
+  // time-boxed suggestion: "I have 20 minutes", "what fits in 30 mins?"
+  if ((m = text.match(/(?:i have|got|fits? in|for)\s+(\d+)\s*(minutes?|mins?|m|hours?|hrs?|h)\b/))) {
+    const n = Number(m[1]);
+    const mins = /^h/i.test(m[2]) ? n * 60 : n;
+    const I = window.TTInsights;
+    const candidates = open(S)
+      .filter((t) => !(I && I.isBlocked(t, S.tasks)))
+      .filter((t) => (t.estimateMinutes || 30) <= mins)
+      .sort((a, b) => PRI_W[b.priority] - PRI_W[a.priority]);
+    if (!candidates.length) return { text: `None of your open tasks look shorter than ${T.minutesToText(mins)}, or you could knock out a quick subtask!`, gesture: 'shrug', mood: 'happy' };
+    const top = candidates[0];
+    return { text: `In ${T.minutesToText(mins)}, you can knock out "${top.title}"${top.estimateMinutes ? ` (~${T.minutesToText(top.estimateMinutes)})` : ''}! Want to start focus?`, gesture: 'point', mood: 'happy' };
+  }
+
+  // bounties & coins
+  if (/bount|quest|coins|shop|freeze/.test(text)) {
+    const G = window.TTGame;
+    const bList = G && G.dailyBounties ? G.dailyBounties(S, now) : [];
+    const doneCount = bList.filter((b) => b.done).length;
+    const coins = (S.game && S.game.coins) || 0;
+    const freezes = (S.game && S.game.streakFreezes) || 0;
+    return {
+      text: `You have ${coins} coins${freezes ? ` and ${freezes} Streak Freeze${freezes === 1 ? '' : 's'} 🧊` : ''}. Today's bounties: ${doneCount}/${bList.length} ready!`,
+      gesture: 'clipboard', mood: 'happy',
+    };
   }
 
   // what next

@@ -91,13 +91,35 @@ function funTodayTop() {
     const active = (fun.challenges || []).filter((c) => c.status === 'active' || (c.status === 'won' && T.dayKey() <= c.endDay));
     if (active.length) html += `<div class="challenge-list">${active.slice(0, 3).map(challengeCard).join('')}</div>`;
   }
-  // 4. suggestions teaser
+  // 4. daily bounties
+  html += bountiesCard();
+  // 5. suggestions teaser
   if (!fun.mailboxAt && tt.api) loadMailbox();
   else if (fun.mailbox && fun.mailbox.connected) loadInbox();
   const tips = I.suggestions(S).length + ((fun.cal && fun.cal.suggestions) || []).length + ((fun.inbox && fun.inbox.suggestions) || []).length;
   if (tips) html += `<button class="tip-teaser" data-act="fun-open-suggest">💡 ${tips} suggestion${tips === 1 ? '' : 's'} for you <span>See them →</span></button>`;
   if (S.settings.calendar && S.settings.calendar.icsUrl && !fun.cal) loadCalendar(T.startOfWeek(new Date()), T.addDays(T.startOfWeek(new Date()), 14));
   return html;
+}
+
+function bountiesCard() {
+  if (!window.TTGame || !TTGame.dailyBounties) return '';
+  const list = TTGame.dailyBounties(S);
+  if (!list.length) return '';
+  return `<div class="panel fun-bounties">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+      <b>🏹 Daily Bounties</b>
+      <span class="muted small">🪙 ${S.game.coins || 0} coins · 🧊 ${S.game.streakFreezes || 0} streak freeze</span>
+    </div>
+    <div class="bounty-grid">${list.map((b) => `<div class="bounty-item ${b.claimed ? 'claimed' : b.done ? 'ready' : ''}">
+      <div class="bounty-top"><span>${b.icon} ${esc(b.title)}</span><small>${b.value}/${b.target}</small></div>
+      <div class="ch-bar"><i style="width:${Math.round((b.value / b.target) * 100)}%"></i></div>
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <span class="muted small">+${b.xp} XP · +${b.coins} 🪙</span>
+        ${b.claimed ? '<span class="chip low">✓ Claimed</span>' : b.done ? `<button class="btn small" data-act="fun-bounty-claim" data-id="${esc(b.id)}">Claim</button>` : '<span class="muted small">In progress</span>'}
+      </div>
+    </div>`).join('')}</div>
+  </div>`;
 }
 
 function lastWorkday() {
@@ -119,12 +141,20 @@ function standupCard() {
 const standupText = (y, t, b) => `Yesterday:\n${y || '-'}\n\nToday:\n${t || '-'}${b ? `\n\nBlockers:\n${b}` : ''}`;
 
 function challengeCard(c) {
-  const icon = c.status === 'won' ? '🏆' : c.kind === 'clear_overdue' ? '🧹' : c.kind === 'timesheet' ? '🕒' : '🏁';
-  const detail = c.kind === 'finish' ? `${c.value} of ${c.target} tasks` : c.kind === 'clear_overdue' ? `${c.value} overdue left` : `${c.value}% of timesheets updated`;
+  const isBoss = c.kind === 'boss';
+  const icon = c.status === 'won' ? '🏆' : isBoss ? (c.bossIcon || '🐉') : c.kind === 'clear_overdue' ? '🧹' : c.kind === 'timesheet' ? '🕒' : '🏁';
+  const detail = isBoss
+    ? `${c.value} / ${c.hpMax || c.target} HP left (${c.damage || 0} dmg dealt)`
+    : c.kind === 'finish' ? `${c.value} of ${c.target} tasks`
+    : c.kind === 'clear_overdue' ? `${c.value} overdue left`
+    : `${c.value}% of timesheets updated`;
   const daysLeft = Math.round((new Date(c.endDay + 'T23:59') - Date.now()) / 86400000);
-  return `<div class="panel challenge ${c.status}"><div class="ch-top"><b>${icon} ${esc(c.label)}</b><span class="muted small">${c.status === 'won' ? 'Won! 🎉' : c.status === 'ended' ? 'Ended' : daysLeft <= 0 ? 'Ends today' : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`}</span></div>
-    <div class="ch-bar" role="progressbar" aria-valuenow="${c.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${c.pct}%"></i></div>
-    <div class="muted small">${detail} · ${c.team ? 'Team ' + esc(c.team) : 'Everyone'} · ${c.people} people${c.mine ? ` · <button class="linkish" data-act="fun-challenge-del" data-id="${esc(c.id)}">Remove</button>` : ''}</div></div>`;
+  const dmgList = isBoss && c.contributors && c.contributors.length
+    ? `<div class="boss-contribs">${c.contributors.map((x) => `<span class="chip">${esc(x.avatar)} ${esc(x.name.split(' ')[0])}: ${x.damage}⚔️</span>`).join('')}</div>`
+    : '';
+  return `<div class="panel challenge ${isBoss ? 'boss' : ''} ${c.status}"><div class="ch-top"><b>${icon} ${esc(c.label)}</b><span class="muted small">${c.status === 'won' ? (isBoss ? 'Defeated! 🎉' : 'Won! 🎉') : c.status === 'ended' ? 'Ended' : daysLeft <= 0 ? 'Ends today' : `${daysLeft} day${daysLeft === 1 ? '' : 's'} left`}</span></div>
+    <div class="ch-bar ${isBoss ? 'boss-hp' : ''}" role="progressbar" aria-valuenow="${isBoss ? 100 - c.pct : c.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${isBoss ? 100 - c.pct : c.pct}%"></i></div>
+    <div class="muted small">${detail} · ${c.team ? 'Team ' + esc(c.team) : 'Everyone'} · ${c.people} people${c.mine ? ` · <button class="linkish" data-act="fun-challenge-del" data-id="${esc(c.id)}">Remove</button>` : ''}</div>${dmgList}</div>`;
 }
 
 // ---------------- task rows: SLA and kudos ----------------
@@ -190,15 +220,72 @@ function viewSuggest() {
     </div></div>`;
 }
 
-// ---------------- Todo's wardrobe (Badges) ----------------
+// ---------------- Todo's shop & wardrobe (Badges) ----------------
+function shopPanel() {
+  const items = (window.TTGame && TTGame.SHOP_ITEMS) || [];
+  if (!items.length) return '';
+  const coins = S.game.coins || 0;
+  const freezes = S.game.streakFreezes || 0;
+  const owned = new Set(S.game.ownedItems || []);
+  const desk = new Set(S.game.equippedDesk || []);
+  const hoodie = (S.settings.companion && S.settings.companion.hoodieColor) || '';
+  const outfit = (S.settings.companion && S.settings.companion.outfit) || 'auto';
+  return `<div class="panel" style="margin-top:24px">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px">
+      <h3 style="margin:0">🛍️ ${esc(S.settings.companion.name)}'s Shop</h3>
+      <div class="row"><span class="chip accent">🪙 ${coins} coins</span><span class="chip">🧊 ${freezes} streak freeze${freezes === 1 ? '' : 's'}</span></div>
+    </div>
+    <div class="muted small" style="margin-bottom:12px">Earn coins by finishing tasks, focus sessions, and daily bounties. Spend them on Streak Freezes, hoodie colors, props, and desk items!</div>
+    <div class="badges">${items.map((it) => {
+      const has = it.kind !== 'consumable' && owned.has(it.id);
+      const equipped = (it.kind === 'desk' && desk.has(it.id)) || (it.kind === 'hoodie' && hoodie === it.color) || (it.kind === 'prop' && outfit === it.propId);
+      const actionBtn = has
+        ? `<button class="btn small ${equipped ? 'ghost' : ''}" data-act="fun-shop-equip" data-id="${it.id}" data-on="${equipped ? '0' : '1'}">${equipped ? 'Unequip' : 'Equip'}</button>`
+        : `<button class="btn small" data-act="fun-shop-buy" data-id="${it.id}" ${coins < it.cost ? 'disabled' : ''}>🪙 ${it.cost}</button>`;
+      return `<div class="badge-card shop-item ${equipped ? 'on' : ''}">
+        <div class="ico">${it.icon}</div>
+        <b>${esc(it.name)}</b>
+        <small>${esc(it.desc)}</small>
+        <div style="margin-top:8px">${actionBtn}</div>
+      </div>`;
+    }).join('')}</div>
+  </div>`;
+}
+
 function wardrobePanel() {
   const have = I.unlockedOutfits(S);
   const pick = S.settings.companion.outfit || 'auto';
   const wearing = I.outfitFor(S);
   const card = (id, icon, name, how, unlocked) => `<button class="badge-card outfit ${unlocked ? '' : 'locked'} ${pick === id ? 'on' : ''}" ${unlocked ? `data-act="fun-outfit" data-v="${id}"` : 'disabled'} title="${esc(how)}"><div class="ico">${icon}</div><b>${esc(name)}</b><small>${unlocked ? (pick === id ? 'Wearing' : 'Tap to wear') : esc(how)}</small></button>`;
-  return `<div class="group-title" style="margin-top:26px">👗 ${esc(S.settings.companion.name)}'s wardrobe <span class="count">${have.length}/${I.OUTFITS.length}</span></div>
+  return shopPanel() + `<div class="group-title" style="margin-top:26px">👗 ${esc(S.settings.companion.name)}'s wardrobe <span class="count">${have.length}/${I.OUTFITS.length}</span></div>
     <div class="muted small" style="margin:-4px 0 10px">Wearing now: ${wearing ? esc((I.OUTFITS.find((o) => o.id === wearing) || { name: wearing }).name) : 'nothing'}. Seasonal outfits appear by themselves at the right time of year.</div>
     <div class="badges">${card('auto', '✨', 'Automatic', 'Seasonal outfit or the best one unlocked', true)}${card('none', '🙅', 'Nothing', '', true)}${I.OUTFITS.map((o) => card(o.id, o.icon, o.name, o.how, have.includes(o.id))).join('')}</div>`;
+}
+
+// ---------------- Monthly Wrapped (Insights) ----------------
+function wrappedPanel() {
+  const off = ui.wrapOffset || 0;
+  const w = I.monthlyWrapped(S, off);
+  const peak = w.peakHour !== null ? `${w.peakHour % 12 || 12} ${w.peakHour < 12 ? 'AM' : 'PM'}` : '–';
+  return `<div class="panel wrapped-card" style="margin-top:16px">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:12px">
+      <div><h3 style="margin:0">✨ Monthly Wrapped · ${esc(w.label)}</h3><div class="muted small">Level ${w.level} · ${w.xp} XP · Best streak ${w.bestStreak}🔥</div></div>
+      <div class="row">
+        <button class="mini" data-act="fun-wrap-prev">◀</button>
+        ${off ? '<button class="mini" data-act="fun-wrap-now">This month</button>' : ''}
+        <button class="mini" data-act="fun-wrap-next" ${off >= 0 ? 'disabled' : ''}>▶</button>
+        <button class="btn ghost small" data-act="fun-wrap-copy">📋 Copy</button>
+      </div>
+    </div>
+    <div class="wrapped-grid">
+      <div class="wrap-stat"><b>${w.done}</b><span>Tasks finished</span></div>
+      <div class="wrap-stat"><b>${T.minutesToText(w.minutes) || '0m'}</b><span>Time logged (${w.focusSessions} focus)</span></div>
+      <div class="wrap-stat"><b>${w.onTimePct === null ? '–' : w.onTimePct + '%'}</b><span>On-time rate</span></div>
+      <div class="wrap-stat"><b>${w.ticketsClosed}</b><span>Tickets closed${w.slaPct !== null ? ` (${w.slaPct}% SLA)` : ''}</span></div>
+      <div class="wrap-stat"><b>${w.topTag ? '#' + esc(w.topTag.name) : '–'}</b><span>Top tag</span></div>
+      <div class="wrap-stat"><b>${w.topClient ? esc(w.topClient.name) : esc(peak)}</b><span>${w.topClient ? 'Top client' : 'Peak hour'}</span></div>
+    </div>
+  </div>`;
 }
 
 // ---------------- Week planner: calendar events ----------------
@@ -243,8 +330,9 @@ function dashChallenges() {
   const end = T.dayKey(T.addDays(new Date(), 4));
   return `<div class="panel"><h3>🏁 Start a team challenge</h3>
       <div class="form-grid">
-        <label class="fg"><span>Challenge</span><select id="chKind"><option value="finish">Finish a number of tasks</option><option value="clear_overdue">Clear all overdue tasks</option><option value="timesheet">Everyone updates timesheets daily</option></select></label>
-        <label class="fg"><span>Tasks to finish</span><input id="chTarget" class="input" type="number" min="1" value="20"/></label>
+        <label class="fg"><span>Challenge</span><select id="chKind"><option value="finish">Finish a number of tasks</option><option value="boss">🐉 Team Boss Fight (Raid)</option><option value="clear_overdue">Clear all overdue tasks</option><option value="timesheet">Everyone updates timesheets daily</option></select></label>
+        <label class="fg"><span>Target (tasks or Boss HP)</span><input id="chTarget" class="input" type="number" min="1" value="100"/></label>
+        <label class="fg"><span>Boss icon (if Boss Fight)</span><select id="chBossIcon"><option value="🐉">🐉 Dragon</option><option value="👾">👾 Glitch Monster</option><option value="🤖">🤖 Mecha</option><option value="🦖">🦖 Dino</option><option value="👹">👹 Oni</option></select></label>
         <label class="fg"><span>Ends on</span><input id="chEnd" class="input" type="date" min="${T.dayKey()}" value="${end}"/></label>
         ${has('all') ? `<label class="fg"><span>Team</span><select id="chTeam"><option value="">Everyone</option>${teams.map((t) => `<option>${esc(t)}</option>`).join('')}</select></label>` : `<label class="fg"><span>Team</span><input class="input" disabled value="${esc(S.me.team || 'Everyone')}"/></label>`}
         <label class="fg wide" style="grid-column:1/-1"><span>Name <small>(optional)</small></span><input id="chTitle" class="input" maxlength="80" placeholder="e.g. Clear the decks before the holidays"/></label>
@@ -280,14 +368,38 @@ async function funAct(el) {
         return;
       }
       case 'fun-join-focus': {
-        const mins = Math.max(5, Math.round((new Date(el.dataset.end) - Date.now()) / 60000));
-        return startFocus(ui.selected || null, mins);
+        const endIso = el.dataset.end;
+        const secs = Math.max(60, Math.round((new Date(endIso) - Date.now()) / 1000));
+        return startFocus(ui.selected || null, Math.max(1, Math.round(secs / 60)), secs, endIso);
       }
       case 'fun-challenge-del': await tt.api('DELETE', '/api/challenges/' + encodeURIComponent(el.dataset.id)); return loadChallenges();
       case 'fun-challenge-add': {
-        await tt.api('POST', '/api/challenges', { kind: $('#chKind').value, target: Number($('#chTarget').value), endDay: $('#chEnd').value, team: $('#chTeam') ? $('#chTeam').value : '', title: $('#chTitle').value });
+        await tt.api('POST', '/api/challenges', { kind: $('#chKind').value, target: Number($('#chTarget').value), bossIcon: $('#chBossIcon') ? $('#chBossIcon').value : '🐉', endDay: $('#chEnd').value, team: $('#chTeam') ? $('#chTeam').value : '', title: $('#chTitle').value });
         toast('🏁 Challenge started. The team has been told!');
         return loadChallenges();
+      }
+      case 'fun-bounty-claim': {
+        const r = await act('claimBounty', { id: el.dataset.id });
+        if (r) { toast(`🏹 Bounty claimed! +${r.xp} XP · +${r.coins} 🪙`); burst(45); chime(true); }
+        return;
+      }
+      case 'fun-shop-buy': {
+        const r = await act('buyShopItem', { id: el.dataset.id });
+        if (r && r.item) { toast(`${r.item.icon} Bought ${r.item.name}!`); burst(50); chime(true); }
+        return;
+      }
+      case 'fun-shop-equip': {
+        await act('equipShopItem', { id: el.dataset.id, on: el.dataset.on === '1' });
+        return toast('✨ Updated Todo\'s gear');
+      }
+      case 'fun-wrap-prev': ui.wrapOffset = (ui.wrapOffset || 0) - 1; return render();
+      case 'fun-wrap-next': ui.wrapOffset = Math.min(0, (ui.wrapOffset || 0) + 1); return render();
+      case 'fun-wrap-now': ui.wrapOffset = 0; return render();
+      case 'fun-wrap-copy': {
+        const w = I.monthlyWrapped(S, ui.wrapOffset || 0);
+        const txt = `✨ Monthly Wrapped — ${w.label}\nFinished: ${w.done} tasks (${w.highDone} high priority)\nTime logged: ${T.minutesToText(w.minutes) || '0m'} (${w.focusSessions} focus sessions)\nTickets closed: ${w.ticketsClosed}${w.slaPct !== null ? ` (${w.slaPct}% SLA kept)` : ''}\nOn-time rate: ${w.onTimePct === null ? '–' : w.onTimePct + '%'}\nTop tag: ${w.topTag ? '#' + w.topTag.name : '–'}${w.topClient ? `\nTop client: ${w.topClient.name}` : ''}\nLevel ${w.level} · Best streak: ${w.bestStreak} days`;
+        tt.copy(txt);
+        return toast('📋 Monthly Wrapped copied!');
       }
       case 'fun-kudos': {
         const id = el.closest('[data-id]').dataset.id;
@@ -446,11 +558,124 @@ function inboxPanel(sugRow) {
 function funEvent(ev) {
   if (ev.type === 'team-focus') loadFocusRoom();
   else if (ev.type === 'team-challenges') loadChallenges();
+  else if (ev.type === 'focus-react') toast(`${ev.emoji} ${ev.from.split(' ')[0]} cheered you on in Focus Room!`);
 }
 
 // ---------------- focus room: tell the team ----------------
-function focusShare(minutes) {
+function focusShare(minutes, endsAt) {
   if (!teamMode()) return;
-  if (minutes) tt.api('POST', '/api/focus', { minutes }).then(loadFocusRoom).catch(() => {});
+  if (minutes || endsAt) tt.api('POST', '/api/focus', endsAt ? { endsAt } : { minutes }).then(loadFocusRoom).catch(() => {});
   else tt.api('DELETE', '/api/focus').then(loadFocusRoom).catch(() => {});
+}
+
+// ---------------- Morning Triage modal ----------------
+function openTriageModal() {
+  const now = new Date();
+  const list = openTasks().filter((t) => T.isOverdue(t, now) && !T.isDueToday(t, now));
+  const box = $('#modalBox');
+  $('#modal').classList.remove('hidden');
+  let idx = 0;
+  const draw = () => {
+    const t = list[idx];
+    if (!t) {
+      box.innerHTML = `<div style="font-size:44px">✨</div><h2>Triage complete!</h2><p class="muted">You're all set for today.</p><button class="btn" id="trClose">Done</button>`;
+      $('#trClose').onclick = () => $('#modal').classList.add('hidden');
+      tt.emit({ type: 'say', text: 'Morning triage complete! Ready to crush today! 💪', gesture: 'thumbs', mood: 'happy' });
+      return;
+    }
+    const todayAt = (h) => { const d = new Date(); d.setHours(h, 0, 0, 0); return d.toISOString(); };
+    const nextDays = (n, h) => { const d = T.addDays(new Date(), n); d.setHours(h, 0, 0, 0); return d.toISOString(); };
+    box.innerHTML = `
+      <div class="muted small">🧹 Morning Triage · ${idx + 1} of ${list.length}</div>
+      <h2 style="margin:10px 0 6px">${esc(t.title)}</h2>
+      <div class="row" style="justify-content:center;margin-bottom:16px">
+        <span class="chip ${t.priority}">${PRI_ICON[t.priority]} ${t.priority}</span>
+        ${t.due ? `<span class="chip overdue">Was due ${esc(T.fmtDue(t.due))}</span>` : ''}
+        ${t.ticket && t.ticket.number ? `<span class="chip ticket">🎫 ${esc(t.ticket.number)}</span>` : ''}
+      </div>
+      <div class="triage-btns">
+        <button class="btn small" data-tr="today">☀️ Today 5pm</button>
+        <button class="btn ghost small" data-tr="tmrw">📅 Tomorrow 9am</button>
+        <button class="btn ghost small" data-tr="week">🗓️ Next week</button>
+        <button class="btn ghost small" data-tr="done">✓ Already done</button>
+        <button class="btn ghost small" data-tr="del" style="color:var(--high)">🗑 Delete</button>
+        <button class="btn ghost small" data-tr="skip">Skip →</button>
+      </div>`;
+    box.querySelectorAll('[data-tr]').forEach((b) => b.onclick = async () => {
+      const k = b.dataset.tr;
+      if (k === 'today') await act('updateTask', { id: t.id, patch: { due: todayAt(17) } });
+      else if (k === 'tmrw') await act('updateTask', { id: t.id, patch: { due: nextDays(1, 9) } });
+      else if (k === 'week') await act('updateTask', { id: t.id, patch: { due: nextDays(7, 9) } });
+      else if (k === 'done') await act('setStatus', { id: t.id, status: 'done' });
+      else if (k === 'del') await act('deleteTask', { id: t.id });
+      idx++;
+      draw();
+    });
+  };
+  draw();
+}
+
+// ---------------- Playbooks / Task Templates modal ----------------
+function openPlaybooksModal() {
+  const box = $('#modalBox');
+  $('#modal').classList.remove('hidden');
+  const draw = () => {
+    const tpls = S.templates || [];
+    box.innerHTML = `
+      <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:10px">
+        <h3 style="margin:0">📋 Task Playbooks</h3>
+        <button class="x" id="pbClose">✕</button>
+      </div>
+      <div class="muted small" style="margin-bottom:12px;text-align:left">Launch recurring SOPs with pre-filled subtasks, estimates, tags, and SLA targets—or save any task from its drawer.</div>
+      <div class="pb-list">${tpls.map((tp) => `
+        <div class="pb-item">
+          <div style="flex:1;text-align:left;min-width:0">
+            <b>${esc(tp.icon || '📋')} ${esc(tp.name)}</b>
+            <div class="muted small">${tp.subtasks.length} steps${tp.estimateMinutes ? ` · ~${T.minutesToText(tp.estimateMinutes)}` : ''}${tp.slaHours ? ` · ${tp.slaHours}h SLA` : ''}${tp.tags.length ? ' · #' + tp.tags.join(' #') : ''}</div>
+          </div>
+          <button class="btn small" data-pb-use="${esc(tp.id)}">▶ Launch</button>
+          <button class="x" data-pb-del="${esc(tp.id)}" title="Delete">✕</button>
+        </div>`).join('') || '<div class="muted" style="padding:12px">No playbooks yet. Create one below or save a task as a playbook from its drawer.</div>'}
+      </div>
+      <details style="margin-top:12px;text-align:left"><summary style="cursor:pointer;font-weight:600">＋ Create new playbook</summary>
+        <div class="pb-form">
+          <input id="pbName" class="input" placeholder="Playbook name (e.g. Monthly GST Return)" />
+          <div class="row"><select id="pbPri"><option value="medium">🟡 Medium</option><option value="high">🔴 High</option><option value="low">🟢 Low</option></select>
+            <input id="pbEst" class="input" type="number" min="5" placeholder="Est. min" style="width:95px" />
+            <input id="pbSla" class="input" type="number" min="1" placeholder="SLA hrs" style="width:95px" /></div>
+          <input id="pbTags" class="input" placeholder="Tags (comma-separated)" />
+          <textarea id="pbSteps" class="input" rows="3" placeholder="Subtasks (one per line)"></textarea>
+          <button class="btn small" id="pbSave">Save playbook</button>
+        </div>
+      </details>`;
+    $('#pbClose').onclick = () => $('#modal').classList.add('hidden');
+    box.querySelectorAll('[data-pb-use]').forEach((b) => b.onclick = async () => {
+      const tp = tpls.find((x) => x.id === b.dataset.pbUse);
+      let ticketNumber = '';
+      if (tp && tp.ticketSystem) ticketNumber = prompt(`Optional ticket number for ${tp.ticketSystem}:`, '') || '';
+      const t = await act('applyTemplate', { id: b.dataset.pbUse, ticketNumber });
+      $('#modal').classList.add('hidden');
+      toast(`📋 Launched "${t.title}"`);
+      openDrawer(t.id);
+    });
+    box.querySelectorAll('[data-pb-del]').forEach((b) => b.onclick = async () => {
+      await act('deleteTemplate', { id: b.dataset.pbDel });
+      draw();
+    });
+    $('#pbSave').onclick = async () => {
+      const name = $('#pbName').value.trim();
+      if (!name) return toast('⚠️ Give the playbook a name');
+      const subtasks = $('#pbSteps').value.split('\n').map((s) => s.trim()).filter(Boolean);
+      const tags = $('#pbTags').value.split(/[,\s#]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+      await act('saveTemplate', {
+        name, title: name, priority: $('#pbPri').value,
+        estimateMinutes: Number($('#pbEst').value) || null,
+        slaHours: Number($('#pbSla').value) || null,
+        tags, subtasks,
+      });
+      toast('📋 Playbook saved');
+      draw();
+    };
+  };
+  draw();
 }

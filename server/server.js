@@ -7,6 +7,8 @@ const express = require('express');
 const { DB, checkPassword, validatePassword } = require('./db.js');
 const { actions } = require('../main/actions.js');
 const { Scheduler } = require('../main/scheduler.js');
+const { sendWebhooks } = require('../main/webhook.js');
+const I = require('../renderer/shared/insights.js');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.env.PORT) || 8080;
@@ -212,6 +214,7 @@ function notifyUser(userId, alert) {
   p.notifications.unshift({ id: alert.id, at: alert.at, title: alert.title, body: alert.body, kind: alert.kind });
   p.notifications = p.notifications.slice(0, 50);
   db.savePersonal(userId, p);
+  if (alert.kind === 'sla') sendWebhooks(p.settings && p.settings.webhooks, 'sla', { title: alert.title, text: alert.body || alert.say || '' });
   sendTo(userId, 'alert', alert);
 }
 
@@ -289,6 +292,15 @@ function runUserAction(u, name, payload) {
     undoStacks.set(u.id, stack);
   }
   alerts.forEach(([uid, a]) => notifyUser(uid, a));
+  for (const ev of events) {
+    if (ev.type === 'standup-posted' && ev.standup) {
+      const su = ev.standup;
+      sendWebhooks(personal.settings && personal.settings.webhooks, 'standup', {
+        title: `📣 Stand-up from ${u.name}`,
+        text: `Yesterday:\n${su.yesterday || '-'}\n\nToday:\n${su.today || '-'}${su.blockers ? `\n\nBlockers:\n${su.blockers}` : ''}`,
+      });
+    }
+  }
   if (changes.length) broadcastChange(u.id);
   return { result: result && typeof result === 'object' ? clone(result) : result, events };
 }
@@ -327,7 +339,35 @@ api.get('/export', (req, res) => {
 });
 
 // ---------------- team features: kudos, focus room, challenges, stand-ups, mood, calendar ----------------
-const social = require('./social.js').install(api, { db, usersById, manages, canSee, can, notifyUser, broadcastAll: (t) => broadcastAll(t), broadcastChange: (id) => broadcastChange(id) });
+const social = require('./social.js').install(api, {
+  db, usersById, manages, canSee, can, notifyUser,
+  broadcastAll: (t) => broadcastAll(t),
+  broadcastChange: (id) => broadcastChange(id),
+  sendTo: (uid, type, data) => sendTo(uid, type, data),
+  onChallengeWon: (c, p) => {
+    const creator = db.personal(c.createdBy);
+    sendWebhooks(creator.settings && creator.settings.webhooks, 'challenge', {
+      title: c.kind === 'boss' ? `🐉 Team Boss Defeated: ${p.label}!` : `🏆 Team Challenge Won: ${p.label}`,
+      text: `${p.people} teammates completed it together!`,
+    });
+  },
+});
+
+api.post('/ai/decompose', (req, res) => {
+  const t = db.task(String((req.body || {}).taskId || ''));
+  if (!t || !canSee(req.user, t)) return res.status(404).json({ error: 'Task not found.' });
+  res.json({ steps: I.offlineDecompose(t), estimateMinutes: null, source: 'offline' });
+});
+api.post('/ai/draft-update', (req, res) => {
+  const t = db.task(String((req.body || {}).taskId || ''));
+  if (!t || !canSee(req.user, t)) return res.status(404).json({ error: 'Task not found.' });
+  const p = db.personal(req.user.id);
+  res.json({ text: I.offlineClientUpdate(t, p.timeLog || []), source: 'offline' });
+});
+api.post('/webhook/test', async (req, res) => {
+  const p = db.personal(req.user.id);
+  res.json(await sendWebhooks(p.settings && p.settings.webhooks, 'test', { title: '🔔 Task Tracker Webhook Test', text: `Triggered by ${req.user.name}` }));
+});
 
 // ---------------- mailbox (read-only) for task suggestions ----------------
 const mailRoutes = require('./mailroutes.js').install(app, api, { db, dataDir: DATA_DIR, notifyUser });

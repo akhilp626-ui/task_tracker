@@ -57,4 +57,52 @@ async function chat({ apiKey, model, name, personality, history, context }) {
   }
 }
 
-module.exports = { chat };
+async function decompose({ apiKey, model, task }) {
+  if (!apiKey) throw new Error('NO_KEY');
+  const client = new Anthropic({ apiKey });
+  const details = [
+    `Title: ${task.title}`,
+    task.notes ? `Notes: ${task.notes}` : '',
+    task.ticket && task.ticket.number ? `Ticket: ${task.ticket.number}${task.ticket.description ? ' — ' + task.ticket.description : ''}` : '',
+    (task.subtasks || []).length ? `Existing steps: ${task.subtasks.map((s) => s.title).join(', ')}` : '',
+  ].filter(Boolean).join('\n');
+  const response = await client.beta.messages.create({
+    model: model || 'claude-opus-5-5',
+    max_tokens: 600,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: { effort: 'low' },
+    system: 'Break the task into 3 to 6 concise, actionable subtasks (plain text, one step per line, no bullets or numbers). Also estimate total minutes on the last line as ESTIMATE: <number>.',
+    messages: [{ role: 'user', content: details }],
+  });
+  const txt = response.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+  const estMatch = txt.match(/ESTIMATE:\s*(\d+)/i);
+  const steps = txt.split('\n').map((l) => l.replace(/^[\s•*\-\d.)]+/, '').trim()).filter((l) => l && !/^ESTIMATE:/i.test(l)).slice(0, 6);
+  return { steps, estimateMinutes: estMatch ? Number(estMatch[1]) : null };
+}
+
+async function draftUpdate({ apiKey, model, task, minutes, notes }) {
+  if (!apiKey) throw new Error('NO_KEY');
+  const client = new Anthropic({ apiKey });
+  const details = [
+    `Task: ${task.title}`,
+    `Status: ${task.status}${task.waitingOn ? ' (waiting on: ' + task.waitingOn + ')' : ''}`,
+    task.ticket && task.ticket.number ? `Ticket: ${task.ticket.number} (${task.ticket.system || 'Client'}) [${task.ticket.status || ''}]` : '',
+    task.ticket && task.ticket.description ? `Description: ${task.ticket.description}` : '',
+    (task.subtasks || []).length ? `Subtasks:\n${task.subtasks.map((s) => `- [${s.done ? 'x' : ' '}] ${s.title}`).join('\n')}` : '',
+    minutes ? `Time logged: ${minutes} minutes` : '',
+    notes ? `Notes: ${notes}` : '',
+  ].filter(Boolean).join('\n');
+  const response = await client.beta.messages.create({
+    model: model || 'claude-opus-5-5',
+    max_tokens: 500,
+    betas: ['server-side-fallback-2026-07-01'],
+    fallbacks: 'default',
+    output_config: { effort: 'low' },
+    system: 'Write a concise, polite, client-ready status update email/message based strictly on the provided task details. Keep it under 120 words, plain text.',
+    messages: [{ role: 'user', content: details }],
+  });
+  return response.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+}
+
+module.exports = { chat, decompose, draftUpdate };

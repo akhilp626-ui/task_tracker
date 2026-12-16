@@ -68,12 +68,23 @@ function lookGender() {
   const g = (S.settings.profile || {}).gender;
   return g === 'male' ? 'male' : 'female';
 }
+// which built-in character: the bear (default) or the anime person
+const lookStyle = () => ((S.settings.companion || {}).character === 'anime' ? 'anime' : 'bear');
+const lookKey = () => lookGender() + '|' + lookStyle();
 let loadedGender = null;
 async function loadAvatar() {
   const url = await tt.companion.avatarUrl();
-  loadedGender = lookGender();
-  await avatar.load(url, loadedGender);
+  loadedGender = lookKey();
+  await avatar.load(url, lookGender(), lookStyle());
   avatar.setProp(propForLevel());
+  syncAppearance();
+}
+
+function syncAppearance() {
+  const c = S.settings.companion || {};
+  avatar.setHoodieColor(c.hoodieColor || '');
+  const focusing = st.focusUntil > Date.now();
+  avatar.setDesk(focusing || !!c.deskMode, (S.game && S.game.equippedDesk) || []);
 }
 
 // what Todo wears: chosen in the wardrobe, a seasonal outfit, or the best one unlocked
@@ -98,7 +109,7 @@ const st = {
 };
 const lip = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0, queue: [], lastBoundary: 0, startedAt: 0 };
 
-const GESTURE_LEN = { wave: 2.2, point: 1.8, thumbs: 1.8, clap: 2.0, clipboard: 3.2, nod: 1.2, shrug: 1.6, dance: 4.0, stretch: 2.8, watch: 2.4, hop: 0.6, look: 3.0, talk: 0 };
+const GESTURE_LEN = { wave: 2.2, point: 1.8, thumbs: 1.8, clap: 2.0, clipboard: 3.2, nod: 1.2, shrug: 1.6, dance: 4.0, stretch: 2.8, watch: 2.4, hop: 0.6, look: 3.0, highfive: 1.8, focus: 2.5, talk: 0 };
 
 function gesture(name) {
   if (!name || !GESTURE_LEN[name]) return;
@@ -181,6 +192,8 @@ function gesturePose(name, p, t) {
     case 'watch': return { leftUpperArm: [0, -0.8, -1.0], leftLowerArm: [0, -1.5, 0], head: [0.3, -0.35, 0] };
     case 'hop': return { root: 0.12 * sin(p * Math.PI) };
     case 'look': return { head: [0, 0.55 * sin(p * Math.PI * 2), 0] };
+    case 'highfive': return { rightUpperArm: [0, 0.35, -1.35], rightLowerArm: [0, 0.15, 0.1], head: [0, 0.08, 0.12], root: 0.09 * sin(p * Math.PI) };
+    case 'focus': return { leftUpperArm: [0.45, -0.5, -1.05], rightUpperArm: [0.45, 0.5, 1.05], leftLowerArm: [0, -0.9 + 0.15 * sin(t * 11), 0], rightLowerArm: [0, 0.9 - 0.15 * sin(t * 11 + 1), 0], head: [0.18, 0, 0] };
   }
   return {};
 }
@@ -436,6 +449,8 @@ function openChat() {
 
 function closeChat() {
   $('#chat').classList.add('hidden');
+  $('#chat').classList.remove('expanded');
+  $('#chatExpand').textContent = '⤢';
   syncLayout();
 }
 
@@ -451,6 +466,7 @@ async function sendChat() {
   const text = input.value.trim();
   if (!text) return;
   input.value = '';
+  input.style.height = 'auto';
   addMsg('user', text);
   history.push({ role: 'user', text });
   let reply = null;
@@ -521,25 +537,94 @@ function speakOnly(text) {
 }
 
 $('#chatSend').addEventListener('click', sendChat);
+$('#chatInput').addEventListener('input', () => {
+  const el = $('#chatInput');
+  el.style.height = 'auto';
+  el.style.height = Math.min(110, el.scrollHeight) + 'px';
+});
 $('#chatInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') sendChat();
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
   if (e.key === 'Escape') closeChat();
 });
 $('#chatX').addEventListener('click', closeChat);
+$('#chatExpand').addEventListener('click', () => {
+  const on = $('#chat').classList.toggle('expanded');
+  $('#chatExpand').textContent = on ? '⤡' : '⤢';
+  tt.companion.expandChat && tt.companion.expandChat(on);
+});
+let chatResizing = null;
+$('#chatResize').addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  chatResizing = { x: e.screenX, y: e.screenY };
+  $('#chatResize').setPointerCapture(e.pointerId);
+  tt.companion.resizeChat && tt.companion.resizeChat({ phase: 'start', dx: 0, dy: 0 });
+});
+$('#chatResize').addEventListener('pointermove', (e) => {
+  if (!chatResizing) return;
+  tt.companion.resizeChat && tt.companion.resizeChat({ phase: 'move', dx: e.screenX - chatResizing.x, dy: e.screenY - chatResizing.y });
+});
+$('#chatResize').addEventListener('pointerup', (e) => {
+  if (!chatResizing) return;
+  tt.companion.resizeChat && tt.companion.resizeChat({ phase: 'end', dx: e.screenX - chatResizing.x, dy: e.screenY - chatResizing.y });
+  chatResizing = null;
+});
+$('#chatResize').addEventListener('pointercancel', () => { chatResizing = null; });
+
+// Push-to-talk voice input (Web Speech API)
+let activeRec = null;
+function startVoiceCommand() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    say('Voice input is not supported in this window. Try typing in chat!', { mood: 'surprised', gesture: 'shrug' });
+    return;
+  }
+  if (activeRec) { try { activeRec.stop(); } catch {} return; }
+  const micBtn = $('#chatMic');
+  const rec = new SR();
+  activeRec = rec;
+  rec.lang = navigator.language || 'en-US';
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  micBtn.classList.add('listening');
+  rec.onresult = (ev) => {
+    const transcript = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
+    if (transcript) {
+      if ($('#chat').classList.contains('hidden')) openChat();
+      $('#chatInput').value = transcript;
+      sendChat();
+    }
+  };
+  rec.onerror = (ev) => {
+    say(ev.error === 'not-allowed' ? 'Please allow microphone access to talk to me.' : 'I didn\'t catch that—try again!', { mood: 'worried', gesture: 'shrug' });
+  };
+  rec.onend = () => {
+    activeRec = null;
+    micBtn.classList.remove('listening');
+  };
+  try { rec.start(); } catch { activeRec = null; micBtn.classList.remove('listening'); }
+}
+$('#chatMic').addEventListener('click', startVoiceCommand);
 
 // ---------------- context menu ----------------
 function openMenu(x, y) {
   const name = S.settings.companion.name;
+  const c = S.settings.companion || {};
   const m = $('#menu');
   m.innerHTML = `
     <div data-m="chat">💬 Chat with ${esc(name)}</div>
+    <div data-m="voice">🎤 Voice command</div>
     <div data-m="add">➕ Add task</div>
     <div data-m="next">🎲 What's next?</div>
     <div data-m="today">📋 What's due today?</div>
     <div data-m="ts">🕒 Timesheet updated ✅</div>
     <div data-m="focus">▶ Start focus</div>
     <hr />
-    <div data-m="mute">${S.settings.companion.mute ? '🔊 Unmute voice' : '🔇 Mute voice'}</div>
+    <div data-m="highfive">✋ High-five!</div>
+    <div data-m="stretch">☕ Stretch break</div>
+    <div data-m="desk">${c.deskMode ? '🪑 Hide desk' : '🖥️ Desk mode'}</div>
+    <hr />
+    <div data-m="mute">${c.mute ? '🔊 Unmute voice' : '🔇 Mute voice'}</div>
     <div data-m="hide">🙈 Hide for 1 hour</div>
     <div data-m="open">📂 Open tracker</div>`;
   m.classList.remove('hidden');
@@ -557,11 +642,15 @@ $('#menu').addEventListener('click', async (e) => {
   };
   switch (it.dataset.m) {
     case 'chat': return openChat();
+    case 'voice': openChat(); return startVoiceCommand();
     case 'add': openChat(); $('#chatInput').value = 'add '; return;
     case 'next': return run("what's next");
     case 'today': return run("what's due today");
     case 'ts': return run('timesheet done');
     case 'focus': return run('start focus');
+    case 'highfive': return say(pick(['High five! 🙌', 'Yeah! You got this! ✋', 'Boom! High five! ⚡']), { gesture: 'highfive', mood: 'happy' });
+    case 'stretch': return say('Time to roll your shoulders and grab a sip of water! ☕', { gesture: 'stretch', mood: 'calm' });
+    case 'desk': return tt.action('setSettings', { companion: { deskMode: !(S.settings.companion && S.settings.companion.deskMode) } });
     case 'mute': return tt.action('setSettings', { companion: { mute: !S.settings.companion.mute } });
     case 'hide': say('See you in an hour! 👋', { gesture: 'wave' }); return setTimeout(() => tt.companion.hideFor(60), 2200);
     case 'open': return tt.openTracker();
@@ -684,20 +773,34 @@ tt.onEvent((ev) => {
     case 'open-chat': return openChat();
     case 'focus-start':
       st.focusUntil = Date.now() + ev.minutes * 60000;
+      syncAppearance();
       return say(`Focus mode: "${ev.title}". I'll be quiet. You've got this!`, { gesture: 'nod', mood: 'calm' });
     case 'focus-done':
       st.focusUntil = 0;
+      syncAppearance();
       return say(`Great focus session! ${ev.minutes} minutes logged. Take a short break ☕`, { gesture: 'stretch', mood: 'happy' });
     case 'focus-stop':
       st.focusUntil = 0;
+      syncAppearance();
       return;
+    case 'task-unblocked':
+      return say(`"${ev.task.title}" is now unblocked and ready to go! 🔓`, { gesture: 'point', mood: 'happy' });
+    case 'streak-frozen':
+      return say(`Phew! Your Streak Freeze saved your ${ev.streak}-day streak! 🧊`, { gesture: 'hop', mood: 'happy' });
+    case 'bounty-claimed':
+      return say(`Bounty complete! +${ev.bounty.xp} XP and +${ev.bounty.coins} coins! 🏹`, { gesture: 'thumbs', mood: 'happy' });
+    case 'focus-react':
+      return say(`${ev.from.split(' ')[0]} sent you a ${ev.emoji} in Focus Room!`, { gesture: 'wave', mood: 'happy' });
   }
 });
 
 tt.onState((s) => {
   S = s;
-  if (loadedGender && lookGender() !== loadedGender && avatar.model && avatar.model.kind === 'default') loadAvatar();
-  else avatar.setProp(propForLevel());
+  if (loadedGender && lookKey() !== loadedGender && avatar.model && avatar.model.kind === 'default') loadAvatar();
+  else {
+    avatar.setProp(propForLevel());
+    syncAppearance();
+  }
 });
 tt.companion.onReloadAvatar(() => loadAvatar().then(() => say('How do I look? ✨', { gesture: 'wave', mood: 'happy' })));
 tt.companion.onOpenChat && tt.companion.onOpenChat(openChat);
@@ -725,7 +828,8 @@ function frame(now) {
   }
   if (now > st.moodUntil && !st.speaking) st.mood = focusing ? 'calm' : 'happy';
   if (!st.gesture && !st.speaking && !st.sleeping && now > st.nextIdle) {
-    gesture(pick(focusing ? ['look', 'nod'] : ['look', 'stretch', 'watch', 'nod', 'look', 'hop']));
+    const deskActive = focusing || (S.settings.companion && S.settings.companion.deskMode);
+    gesture(pick(deskActive ? ['focus', 'look', 'nod'] : ['look', 'stretch', 'watch', 'nod', 'look', 'hop']));
     st.nextIdle = now + 9000 + Math.random() * 9000;
   }
 

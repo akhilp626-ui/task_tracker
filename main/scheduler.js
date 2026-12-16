@@ -37,9 +37,9 @@ class Scheduler {
     const quiet = s.dnd || T.inQuietHours(s, now);
     let changed = false;
 
-    // 1. task reminders
+    // 1. task reminders (skip tasks currently blocked / waiting on something)
     for (const t of state.tasks) {
-      if (t.status === 'done' || !t.due) continue;
+      if (t.status === 'done' || !t.due || I.isBlocked(t, state.tasks)) continue;
       const due = new Date(t.due);
       const hasTime = !(due.getHours() === 23 && due.getMinutes() === 59);
       if (t.snoozeUntil) {
@@ -120,10 +120,11 @@ class Scheduler {
         changed = true;
         const doneToday = state.game.doneByDay[today] || 0;
         if (state.game.streak > 0 && doneToday === 0 && state.game.lastDoneDay !== today) {
+          const freezes = state.game.streakFreezes || 0;
           this.notify({
             kind: 'streak',
             title: `🔥 Keep your ${state.game.streak}-day streak!`,
-            body: 'Finish one task today to keep it going.',
+            body: freezes ? `Finish one task today (${freezes} Streak Freeze ready as backup).` : 'Finish one task today to keep it going.',
             say: `Don't lose your ${state.game.streak} day streak! Just one task today keeps it alive.`,
             mood: 'worried',
             gesture: 'point',

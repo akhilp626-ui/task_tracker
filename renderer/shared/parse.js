@@ -10,7 +10,7 @@
 
   function parseQuickAdd(input, now = new Date()) {
     let text = ' ' + String(input || '').trim() + ' ';
-    const out = { title: '', due: null, priority: 'medium', tags: [], recur: null, remindBefore: null, hasTime: false, ticket: null };
+    const out = { title: '', due: null, priority: 'medium', tags: [], recur: null, remindBefore: null, estimateMinutes: null, hasTime: false, ticket: null };
     let date = null;
     let time = null;
 
@@ -36,6 +36,11 @@
     take(/\s!(high|h|urgent|1)\b/i, () => (out.priority = 'high'));
     take(/\s!(medium|med|m|2)\b/i, () => (out.priority = 'medium'));
     take(/\s!(low|l|3)\b/i, () => (out.priority = 'low'));
+    // time estimate: "~30m", "~1.5h", "~2h", "est:45m"
+    take(/\s(?:~|est:)\s?(\d+(?:\.\d+)?)\s?(h|hr|hrs|hours?|m|min|mins|minutes?)\b/i, (mm) => {
+      const n = parseFloat(mm[1]);
+      if (n > 0) out.estimateMinutes = Math.max(1, Math.round(/^h/i.test(mm[2]) ? n * 60 : n));
+    });
     // tags
     let m;
     while ((m = text.match(/\s#([\p{L}\p{N}_-]+)/u))) {

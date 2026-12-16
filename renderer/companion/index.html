@@ -27,9 +27,10 @@
   </div>
 
   <div id="chat" class="chat hidden ui">
-    <div class="chat-head"><span id="chatTitle">Chat with Todo</span><button id="chatX" title="Close">✕</button></div>
+    <div id="chatResize" class="chat-resize" title="Drag corner to resize chat"></div>
+    <div class="chat-head"><span id="chatTitle">Chat with Todo</span><div class="chat-head-acts"><button id="chatExpand" title="Expand / restore">⤢</button><button id="chatX" title="Close">✕</button></div></div>
     <div class="chat-log" id="chatLog"></div>
-    <div class="chat-input"><input id="chatInput" placeholder="Ask me anything…" autocomplete="off" /><button id="chatSend">➤</button></div>
+    <div class="chat-input"><button id="chatMic" title="Voice command">🎤</button><textarea id="chatInput" rows="1" placeholder="Ask me anything… (Shift+Enter for new line)" autocomplete="off"></textarea><button id="chatSend" title="Send">➤</button></div>
   </div>
 
   <div id="menu" class="menu hidden ui"></div>

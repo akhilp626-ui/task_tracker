@@ -21,8 +21,8 @@ const toon = (color) => new THREE.MeshToonMaterial({ color, gradientMap: GRAD })
 const flat = (color, extra = {}) => new THREE.MeshBasicMaterial({ color, ...extra });
 const OUTLINE = new THREE.MeshBasicMaterial({ color: 0x2a2140, side: THREE.BackSide });
 
-function withOutline(mesh, k = 1.045) {
-  const o = new THREE.Mesh(mesh.geometry, OUTLINE);
+function withOutline(mesh, k = 1.045, mat = OUTLINE) {
+  const o = new THREE.Mesh(mesh.geometry, mat);
   o.scale.setScalar(k);
   o.raycast = () => {};
   mesh.add(o);
@@ -55,14 +55,16 @@ function buildDefaultCharacter(gender = 'female') {
   const head = mk('head', neck, 0, 0.05, 0);
 
   // body
-  const torso = withOutline(new THREE.Mesh(male ? new THREE.CylinderGeometry(0.21, 0.2, 0.5, 24) : new THREE.CylinderGeometry(0.17, 0.22, 0.48, 24), toon(C.hoodie)));
+  const hoodieMat = toon(C.hoodie);
+  const hoodieDarkMat = toon(C.hoodieDark);
+  const torso = withOutline(new THREE.Mesh(male ? new THREE.CylinderGeometry(0.21, 0.2, 0.5, 24) : new THREE.CylinderGeometry(0.17, 0.22, 0.48, 24), hoodieMat));
   torso.position.y = 0.06;
   chest.add(torso);
-  const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.02), toon(C.hoodieDark));
+  const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.02), hoodieDarkMat);
   pocket.position.set(0, -0.08, 0.2);
   pocket.rotation.x = -0.15;
   chest.add(pocket);
-  const hood = withOutline(new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.05, 10, 24), toon(C.hoodieDark)));
+  const hood = withOutline(new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.05, 10, 24), hoodieDarkMat));
   hood.position.set(0, 0.27, -0.06);
   hood.rotation.x = Math.PI / 2.3;
   chest.add(hood);
@@ -211,16 +213,16 @@ function buildDefaultCharacter(gender = 'female') {
   const arm = (side) => {
     const s = side === 'left' ? 1 : -1;
     const upper = mk(side + 'UpperArm', chest, 0.19 * s, 0.22, 0);
-    const u = withOutline(new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.18, 6, 12), toon(C.hoodie)));
+    const u = withOutline(new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.18, 6, 12), hoodieMat));
     u.rotation.z = Math.PI / 2;
     u.position.x = 0.12 * s;
     upper.add(u);
     const lower = mk(side + 'LowerArm', upper, 0.27 * s, 0, 0);
-    const l = withOutline(new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.16, 6, 12), toon(C.hoodie)));
+    const l = withOutline(new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.16, 6, 12), hoodieMat));
     l.rotation.z = Math.PI / 2;
     l.position.x = 0.11 * s;
     lower.add(l);
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.03, 16), toon(C.hoodieDark));
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.03, 16), hoodieDarkMat);
     cuff.rotation.z = Math.PI / 2;
     cuff.position.x = 0.21 * s;
     lower.add(cuff);
@@ -255,6 +257,197 @@ function buildDefaultCharacter(gender = 'female') {
     headTop: 0.6,
     headRadius: 0.32,
     face: { eyes, brows, mouthOpen, smile, blush, mouth },
+    hoodie: { main: hoodieMat, dark: hoodieDarkMat, baseMain: C.hoodie, baseDark: C.hoodieDark },
+  };
+}
+
+// ---------------- built-in bear: grey (male) or white (female) ----------------
+// A chubby chibi bear on the same bones as the anime character, so every gesture works.
+function buildBearCharacter(gender = 'female') {
+  const male = gender === 'male';
+  const C = male
+    ? { fur: 0xaeb2bd, belly: 0xd8dbe3, ear: 0x7d8290, nose: 0x3a2b2b, blush: 0xffb38a, bow: 0x3f8cff, bowDark: 0x2f6fd6 }
+    : { fur: 0xfdfbf8, belly: 0xffffff, ear: 0xffc2cf, nose: 0x3a2b2b, blush: 0xff9fb5, bow: 0xff6fa5, bowDark: 0xe0528a };
+  const LINE = new THREE.MeshBasicMaterial({ color: 0x3a2626, side: THREE.BackSide });
+  const ol = (mesh, k = 1.05) => withOutline(mesh, k, LINE);
+  const fur = toon(C.fur);
+  const root = new THREE.Group();
+  const bones = {};
+  const mk = (name, parent, x, y, z) => {
+    const g = new THREE.Group();
+    g.name = name;
+    g.position.set(x, y, z);
+    parent.add(g);
+    bones[name] = g;
+    return g;
+  };
+
+  const hips = mk('hips', root, 0, 0.29, 0);
+  const spine = mk('spine', hips, 0, 0.02, 0);
+  const chest = mk('chest', spine, 0, 0.12, 0);
+  const neck = mk('neck', chest, 0, 0.2, 0);
+  const head = mk('head', neck, 0, 0.02, 0);
+
+  // round body with a lighter tummy, and a little tail
+  const body = ol(new THREE.Mesh(new THREE.SphereGeometry(0.25, 32, 24), fur), 1.035);
+  body.scale.set(1, 1.08, 0.9);
+  body.position.y = -0.02;
+  chest.add(body);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.16, 24, 16), toon(C.belly));
+  belly.scale.set(1, 1.1, 0.5);
+  belly.position.set(0, -0.05, 0.16);
+  chest.add(belly);
+  const tail = ol(new THREE.Mesh(new THREE.SphereGeometry(0.06, 16, 12), fur));
+  tail.position.set(0, 0.02, -0.22);
+  hips.add(tail);
+
+  // bow tie (grey bear) or ear bow (white bear): follows the outfit colour setting
+  const bowMat = toon(C.bow);
+  const bowDarkMat = toon(C.bowDark);
+  const makeBow = (size) => {
+    const g = new THREE.Group();
+    [-1, 1].forEach((s) => {
+      const wing = ol(new THREE.Mesh(new THREE.ConeGeometry(size * 0.55, size, 16), bowMat), 1.08);
+      wing.rotation.z = (Math.PI / 2) * s;
+      wing.position.x = -size * 0.45 * s;
+      g.add(wing);
+    });
+    const knot = ol(new THREE.Mesh(new THREE.SphereGeometry(size * 0.28, 12, 10), bowDarkMat), 1.08);
+    g.add(knot);
+    return g;
+  };
+
+  // head: big, a little wider than tall
+  const HR = 0.34, SX = 1.12, SY = 0.95, HY = 0.27;
+  const headMesh = ol(new THREE.Mesh(new THREE.SphereGeometry(HR, 40, 32), fur), 1.03);
+  headMesh.scale.set(SX, SY, 0.95);
+  headMesh.position.y = HY;
+  head.add(headMesh);
+
+  // round ears that wiggle
+  const ears = [-1, 1].map((s) => {
+    const ear = new THREE.Group();
+    ear.position.set(0.27 * s, HY + 0.25, -0.03);
+    ear.rotation.z = -0.35 * s;
+    const outer = ol(new THREE.Mesh(new THREE.SphereGeometry(0.1, 20, 16), fur), 1.06);
+    outer.scale.set(1, 1, 0.55);
+    const inner = new THREE.Mesh(new THREE.CircleGeometry(0.058, 20), flat(C.ear));
+    inner.position.z = 0.056;
+    ear.add(outer, inner);
+    head.add(ear);
+    return ear;
+  });
+  bones.ears = ears;
+  if (male) {
+    const tie = makeBow(0.1);
+    tie.position.set(0, 0.17, 0.17);
+    chest.add(tie);
+  } else {
+    const bow = makeBow(0.08);
+    bow.position.set(0, 0.09, 0.05);
+    bow.rotation.z = 0.3;
+    ears[1].add(bow); // the bear's right ear
+  }
+
+  // face
+  const face = new THREE.Group();
+  face.position.y = HY;
+  head.add(face);
+  const onFace = (obj, x, y, lift = 0) => {
+    const nx = x / (HR * SX), ny = y / (HR * SY);
+    const z = HR * 0.95 * Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny)) + 0.006 + lift;
+    obj.position.set(x, y, z);
+    obj.rotation.y = Math.atan2(x, z) * 0.8;
+    obj.rotation.x = -Math.atan2(y, z) * 0.8;
+    face.add(obj);
+    return obj;
+  };
+  const dark = 0x2a1b1b;
+  const eyes = [-1, 1].map((s) => {
+    const eye = new THREE.Group();
+    const white = new THREE.Mesh(new THREE.CircleGeometry(0.036, 24), flat(dark)); // the black bead eye
+    white.scale.set(0.92, 1.12, 1);
+    const shine = new THREE.Mesh(new THREE.CircleGeometry(0.011, 12), flat(0xffffff));
+    shine.position.set(0.011 * s, 0.013, 0.002);
+    const iris = new THREE.Group();
+    iris.add(shine);
+    const lash = new THREE.Group();
+    const closed = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.008, 6, 18, Math.PI), flat(dark));
+    closed.position.z = 0.004;
+    closed.visible = false;
+    eye.add(white, iris, lash, closed);
+    onFace(eye, 0.135 * s, -0.01);
+    return { group: eye, iris, lash, closed, white, side: s };
+  });
+  const brows = [-1, 1].map((s) => {
+    const g = new THREE.Group(); // bears keep their feelings in their ears; brows stay hidden
+    g.userData.side = s;
+    face.add(g);
+    return g;
+  });
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.026, 14, 10), flat(C.nose));
+  nose.scale.set(1.25, 0.85, 0.6);
+  onFace(nose, 0, -0.065, 0.004);
+  const mouthOpen = new THREE.Mesh(new THREE.CircleGeometry(0.028, 24), flat(0x7a2a3a));
+  const tongue = new THREE.Mesh(new THREE.CircleGeometry(0.019, 16, 0, Math.PI), flat(0xff7f98));
+  tongue.rotation.z = Math.PI;
+  tongue.position.set(0, -0.006, 0.001);
+  mouthOpen.add(tongue);
+  const smile = new THREE.Group(); // a little "w" mouth
+  [-1, 1].forEach((s) => {
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0055, 6, 16, Math.PI), flat(dark));
+    arc.position.x = 0.018 * s;
+    smile.add(arc);
+  });
+  const mouth = new THREE.Group();
+  mouth.add(mouthOpen, smile);
+  onFace(mouth, 0, -0.115, 0.002);
+  const blush = [-1, 1].map((s) => onFace(new THREE.Mesh(new THREE.CircleGeometry(0.055, 24), flat(C.blush, { transparent: true, opacity: 0.6 })), 0.235 * s, -0.08, 0.002));
+  blush.forEach((b) => { b.scale.y = 0.75; });
+
+  // stubby arms (T-pose along ±X) with round paws
+  ['left', 'right'].forEach((side) => {
+    const s = side === 'left' ? 1 : -1;
+    const upper = mk(side + 'UpperArm', chest, 0.2 * s, 0.08, 0);
+    const u = ol(new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.07, 6, 12), fur));
+    u.rotation.z = Math.PI / 2;
+    u.position.x = 0.07 * s;
+    upper.add(u);
+    const lower = mk(side + 'LowerArm', upper, 0.15 * s, 0, 0);
+    const l = ol(new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.04, 6, 12), fur));
+    l.rotation.z = Math.PI / 2;
+    l.position.x = 0.05 * s;
+    lower.add(l);
+    const hand = mk(side + 'Hand', lower, 0.12 * s, 0, 0);
+    hand.add(ol(new THREE.Mesh(new THREE.SphereGeometry(0.066, 16, 12), fur)));
+  });
+
+  // short legs with flat round feet
+  ['left', 'right'].forEach((side) => {
+    const s = side === 'left' ? 1 : -1;
+    const leg = mk(side + 'UpperLeg', hips, 0.11 * s, 0, 0);
+    const m = ol(new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.06, 6, 12), fur));
+    m.position.y = -0.11;
+    leg.add(m);
+    const foot = ol(new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), fur));
+    foot.scale.set(1, 0.62, 1.3);
+    foot.position.set(0, -0.23, 0.03);
+    leg.add(foot);
+    const pad = new THREE.Mesh(new THREE.CircleGeometry(0.04, 16), flat(C.ear));
+    pad.position.set(0, -0.23, 0.15);
+    leg.add(pad);
+  });
+
+  return {
+    kind: 'default',
+    style: 'bear',
+    gender: male ? 'male' : 'female',
+    root,
+    bones,
+    headTop: HY + HR * SY,
+    headRadius: HR * 1.05,
+    face: { eyes, brows, mouthOpen, smile, blush, mouth },
+    hoodie: { main: bowMat, dark: bowDarkMat, baseMain: C.bow, baseDark: C.bowDark },
   };
 }
 
@@ -336,6 +529,21 @@ function buildProp(id, r) {
       f.position.set(Math.sin(a) * r * 0.55, -r * 1.25 - Math.max(0, Math.cos(a)) * r * 0.25, Math.cos(a) * r * 0.45);
       g.add(f);
     }
+  } else if (id === 'glasses') {
+    const frame = toon(0x2a2640);
+    [-1, 1].forEach((s) => {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 0.24, r * 0.03, 8, 24), frame);
+      ring.position.set(s * r * 0.36, -r * 0.72, r * 0.98);
+      g.add(ring);
+    });
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(r * 0.24, r * 0.035, r * 0.03), frame);
+    bridge.position.set(0, -r * 0.72, r * 0.98);
+    g.add(bridge);
+  } else if (id === 'halo') {
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(r * 0.56, r * 0.06, 10, 32), flat(0xfde047));
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = r * 0.58;
+    g.add(halo);
   } else if (id === 'clipboard') {
     const board = withOutline(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.26, 0.015), toon(0xc58b4a)));
     const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.21), flat(0xffffff));
@@ -366,10 +574,97 @@ export class Avatar {
     this.collider = null;
     this.prop = null;
     this.clipboard = null;
+    this.desk = null;
+    this.deskKey = '';
     this.height = TARGET_HEIGHT;
   }
 
-  async load(url, gender) {
+  setHoodieColor(hex) {
+    const m = this.model;
+    if (!m || !m.hoodie) return;
+    if (hex && /^#[0-9a-f]{6}$/i.test(hex)) {
+      const c = new THREE.Color(hex);
+      m.hoodie.main.color.copy(c);
+      m.hoodie.dark.color.copy(c).multiplyScalar(0.76);
+    } else {
+      m.hoodie.main.color.setHex(m.hoodie.baseMain);
+      m.hoodie.dark.color.setHex(m.hoodie.baseDark);
+    }
+  }
+
+  setDesk(visible, items = []) {
+    const key = visible ? (items || []).slice().sort().join(',') : 'off';
+    if (this.deskKey === key) return;
+    this.deskKey = key;
+    if (this.desk) {
+      this.holder.remove(this.desk);
+      this.desk = null;
+    }
+    if (!visible) return;
+    const g = new THREE.Group();
+    g.position.set(0, 0.72, 0.34);
+    const top = withOutline(new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.035, 0.32), toon(0xd6b084)));
+    g.add(top);
+    // Mini laptop
+    const lapBase = withOutline(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.015, 0.16), toon(0x94a3b8)));
+    lapBase.position.set(0, 0.025, 0);
+    const lapScreen = withOutline(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.012), toon(0x475569)));
+    lapScreen.position.set(0, 0.1, -0.075);
+    lapScreen.rotation.x = 0.22;
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(0.21, 0.13), flat(0x7dd3fc));
+    glow.position.set(0, 0, 0.008);
+    lapScreen.add(glow);
+    g.add(lapBase, lapScreen);
+    // Optional unlocked desk props
+    const set = new Set(items || []);
+    if (set.has('desk_coffee')) {
+      const mug = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.028, 0.065, 14), toon(0xffffff)));
+      mug.position.set(0.23, 0.05, 0.04);
+      const coffee = new THREE.Mesh(new THREE.CircleGeometry(0.026, 12), flat(0x5c3a21));
+      coffee.rotation.x = -Math.PI / 2;
+      coffee.position.y = 0.033;
+      mug.add(coffee);
+      g.add(mug);
+    }
+    if (set.has('desk_plant')) {
+      const pot = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.03, 0.055, 12), toon(0xc26d48)));
+      pot.position.set(-0.26, 0.045, 0.02);
+      const leaves = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), toon(0x22c55e)));
+      leaves.position.y = 0.065;
+      pot.add(leaves);
+      g.add(pot);
+    }
+    if (set.has('desk_lamp')) {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, 0.02, 12), toon(0x334155));
+      base.position.set(-0.27, 0.028, -0.08);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.14, 8), toon(0x64748b));
+      stem.position.y = 0.07;
+      const shade = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.06, 14), flat(0xfef08a));
+      shade.position.set(0.02, 0.14, 0.02);
+      shade.rotation.z = -0.35;
+      base.add(stem, shade);
+      g.add(base);
+    }
+    if (set.has('desk_cat')) {
+      const cat = new THREE.Group();
+      cat.position.set(0.25, 0.045, -0.06);
+      const body = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.048, 14, 10), toon(0xfdba74)));
+      body.scale.set(1.2, 0.8, 0.9);
+      const head = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.036, 14, 10), toon(0xfdba74)));
+      head.position.set(-0.045, 0.025, 0.01);
+      [-1, 1].forEach((s) => {
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.024, 6), toon(0xf97316));
+        ear.position.set(s * 0.018, 0.035, 0);
+        head.add(ear);
+      });
+      cat.add(body, head);
+      g.add(cat);
+    }
+    this.desk = g;
+    this.holder.add(g);
+  }
+
+  async load(url, gender, style = 'bear') {
     this.dispose();
     let model = null;
     if (url) {
@@ -379,7 +674,7 @@ export class Avatar {
         console.warn('Could not load VRM avatar, using the default one:', err.message);
       }
     }
-    if (!model) model = buildDefaultCharacter(gender);
+    if (!model) model = style === 'anime' ? buildDefaultCharacter(gender) : buildBearCharacter(gender);
     this.model = model;
     this.holder.add(model.root);
     this.normalize();
@@ -480,10 +775,13 @@ export class Avatar {
       if (this.model.vrm) VRMUtils.deepDispose(this.model.root);
     }
     if (this.collider) this.holder.remove(this.collider);
+    if (this.desk) this.holder.remove(this.desk);
     this.model = null;
     this.prop = null;
     this.propId = null;
     this.clipboard = null;
+    this.desk = null;
+    this.deskKey = '';
   }
 
   // Apply a full pose: {bone: [x,y,z]} plus root offset, smoothed.
@@ -547,7 +845,8 @@ export class Avatar {
     f.smile.rotation.z = sadMouth ? 0 : Math.PI;
     f.smile.position.y = sadMouth ? -0.015 : 0;
     f.smile.scale.set(0.85 + (e.happy || 0) * 0.5, 0.7 + (e.happy || 0) * 0.5, 1);
-    f.blush.forEach((b) => (b.material.opacity = 0.25 + (e.happy || 0) * 0.35));
+    const blushBase = m.style === 'bear' ? 0.5 : 0.25;
+    f.blush.forEach((b) => (b.material.opacity = blushBase + (e.happy || 0) * 0.35));
   }
 
   setEyeLook(x, y) {
@@ -558,6 +857,15 @@ export class Avatar {
     if (this.model && this.model.vrm) this.model.vrm.update(dt);
     if (this.model && this.model.bones.ahoge) {
       this.model.bones.ahoge.rotation.x = Math.sin(performance.now() / 300) * 0.08;
+    }
+    if (this.model && this.model.bones.ears) {
+      // a soft ear wiggle now and then
+      const t = performance.now() / 1000;
+      const flick = Math.max(0, Math.sin(t * 0.9)) ** 12;
+      this.model.bones.ears.forEach((ear, i) => {
+        const s = i ? 1 : -1;
+        ear.rotation.z = -0.35 * s + Math.sin(t * 2 + i) * 0.04 + flick * 0.35 * s * (i ? 1 : 0.6);
+      });
     }
   }
 

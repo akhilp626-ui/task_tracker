@@ -52,6 +52,14 @@ GitHub stores the code; GitHub Pages alone cannot run the server (it only hosts 
 2. On [Render](https://render.com): *New → Blueprint*, pick the repository. It uses `render.yaml` and the `Dockerfile`, asks for your `TZ`, and gives you an https address. Keep the disk: without it the database is wiped on every deploy.
 3. Open the address, sign in as `admin` / `Admin`, set a new password **immediately**, then add your users.
 
+### Cloudflare Tunnel (server stays on your PC)
+
+To use your own domain on Cloudflare without a hosting provider, run the server on an always-on PC and let Cloudflare carry the traffic:
+
+1. Install cloudflared: `winget install Cloudflare.cloudflared` (or copy `cloudflared-windows-amd64.exe` from Cloudflare's releases into `tools\cloudflared.exe`).
+2. Run `powershell -ExecutionPolicy Bypass -File tools\cloudflare-tunnel.ps1 -Hostname tasks.yourdomain.com`. The first time, a browser opens: sign in to Cloudflare and pick the domain.
+3. Share `https://tasks.yourdomain.com`. The site is online while that window is open and the PC is awake; data stays in `.\data`.
+
 Any other Docker host works the same way (`docker build -t task-tracker .` then `docker run -p 8080:8080 -v tt-data:/data -e TZ=Asia/Kolkata task-tracker`). Back up the `/data` folder.
 
 ## Windows app

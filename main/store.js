@@ -14,6 +14,7 @@ const DEFAULT_SETTINGS = {
   streakSaver: '20:00',
   focusMinutes: 25,
   breakMinutes: 5,
+  workdayMinutes: 480,
   startWithWindows: false,
   timesheet: {
     dailyEnabled: true,
@@ -29,6 +30,7 @@ const DEFAULT_SETTINGS = {
   profile: { gender: '', shareFocus: true }, // '' | female | male: Todo matches it unless companion.look is set
   companion: {
     enabled: true,
+    character: 'bear', // bear (grey when male, white when female) | anime
     look: 'auto', // auto (like the user) | female | male
     name: 'Todo',
     personality: 'cheerful', // cheerful | calm | sassy
@@ -40,10 +42,13 @@ const DEFAULT_SETTINGS = {
     mute: false,
     vrmFile: '', // file name inside userData when a custom avatar is loaded
     outfit: 'auto', // auto (seasonal or best unlocked) | none | an outfit id
+    hoodieColor: '',
+    deskMode: false,
   },
   // a private calendar link (Outlook "Publish calendar" or Google "Secret address in iCal format")
   calendar: { icsUrl: '' },
   mail: { autoCheck: true, days: 3, msClientId: '', msTenant: 'organizations', googleClientId: '' }, // client IDs: Windows app on its own only
+  webhooks: { slackUrl: '', teamsUrl: '', onStandup: true, onSlaWarn: true, onChallengeWin: true },
   moodCheckin: true,
   standupCard: true,
   ai: { apiKeyEnc: '', model: 'claude-opus-5-5' },
@@ -55,11 +60,16 @@ function defaultState() {
   return {
     version: 1,
     tasks: [],
+    templates: [],
     timeLog: [],
     reminders: [], // custom repeating reminders {id,text,everyMinutes,next}
     notifications: [],
     timesheet: { daily: {}, weekly: {}, lastDailyRemind: null, lastWeeklyRemind: null, snoozeUntil: null },
-    game: { xp: 0, streak: 0, bestStreak: 0, lastDoneDay: null, badges: [], doneByDay: {}, focusSessions: 0, timesheetStreak: 0, kudosReceived: 0, standups: 0 },
+    game: {
+      xp: 0, coins: 0, streak: 0, bestStreak: 0, lastDoneDay: null, badges: [], doneByDay: {},
+      focusSessions: 0, timesheetStreak: 0, kudosReceived: 0, standups: 0,
+      ownedItems: [], equippedDesk: [], streakFreezes: 0, bounties: { day: null, claimed: [] }, bountiesClaimed: 0,
+    },
     meta: { lastMorning: null, lastStreakSaver: null, lastRecap: null, lastTip: null, dismissedTips: [], created: new Date().toISOString() },
     stats: { moves: [] }, // how tasks get rescheduled, for smart suggestions
     standups: {}, // day -> {yesterday, today, blockers, at}
