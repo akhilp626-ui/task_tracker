@@ -1,0 +1,17 @@
+# One-click hosting on Render (https://render.com) from your GitHub repository.
+# Render builds the Dockerfile and gives you an https address for the web and phone app.
+services:
+  - type: web
+    name: task-tracker
+    runtime: docker
+    plan: starter            # a paid plan is needed for the disk below; without a disk, data is lost on every deploy
+    healthCheckPath: /healthz
+    envVars:
+      - key: TZ
+        sync: false          # your team's time zone for reminders, e.g. Asia/Kolkata
+      - key: COOKIE_SECURE
+        value: "true"
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1

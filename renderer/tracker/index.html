@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#7c5cff" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="../../assets/icon.png" />
+  <title>Task Tracker</title>
+  <link rel="stylesheet" href="tracker.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">✓</div>
+        <div>
+          <div class="brand-name">Task Tracker</div>
+          <div class="brand-sub" id="greeting">Hello!</div>
+        </div>
+      </div>
+
+      <div class="level-card" id="levelCard" title="Your level">
+        <div class="level-top">
+          <span class="level-badge" id="levelNum">1</span>
+          <div>
+            <div class="level-rank" id="levelRank">Rookie</div>
+            <div class="level-xp" id="levelXp">0 / 100 XP</div>
+          </div>
+          <div class="streak" id="streak" title="Daily streak">🔥 0</div>
+        </div>
+        <div class="xp-bar"><div class="xp-fill" id="xpFill"></div></div>
+      </div>
+
+      <nav class="nav" id="nav">
+        <button data-view="today"><span>☀️</span>Today<em id="cnt-today"></em></button>
+        <button data-view="upcoming"><span>📅</span>Upcoming<em id="cnt-upcoming"></em></button>
+        <button data-view="all"><span>📋</span>All tasks<em id="cnt-all"></em></button>
+        <button data-view="board"><span>🗂️</span>Board</button>
+        <button data-view="planner"><span>🗓️</span>Week planner</button>
+        <button data-view="completed"><span>✅</span>Completed</button>
+        <button data-view="tickets"><span>🎫</span>Client tickets<em id="cnt-tickets"></em></button>
+        <button data-view="assigned" class="web-only"><span>📥</span>Assigned to me<em id="cnt-assigned"></em></button>
+        <button data-view="team" class="web-only"><span>👥</span>Team<em id="cnt-team"></em></button>
+        <div class="nav-sep"></div>
+        <button data-view="timesheet"><span>🕒</span>Timesheet<em id="ts-dot" class="dot hidden"></em></button>
+        <button data-view="insights"><span>📊</span>Insights</button>
+        <button data-view="badges"><span>🏆</span>Badges</button>
+        <button data-view="settings"><span>⚙️</span>Settings</button>
+        <button data-view="users" class="admin-only"><span>🛡️</span>Users &amp; roles</button>
+      </nav>
+
+      <div class="tags-head">Tags</div>
+      <div class="tags" id="tagList"></div>
+
+      <div class="me-box web-only"><div class="me-avatar">👤</div><div style="min-width:0"><div class="me-name" id="meName"></div><div class="me-role" id="meRole"></div></div><button class="icon-btn" id="logoutBtn" title="Sign out">⏻</button></div>
+
+      <div class="goal" id="goalBox">
+        <svg viewBox="0 0 44 44" class="ring"><circle cx="22" cy="22" r="18" class="ring-bg"/><circle cx="22" cy="22" r="18" class="ring-fg" id="goalRing"/></svg>
+        <div>
+          <div class="goal-title">Daily goal</div>
+          <div class="goal-sub" id="goalText">0 of 5 done</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main -->
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="menuBtn" title="Menu">☰</button>
+        <div class="title-wrap">
+          <h1 id="viewTitle">Today</h1>
+          <div class="subtitle" id="viewSub"></div>
+        </div>
+        <div class="top-actions">
+          <div class="search"><span>🔍</span><input id="search" placeholder="Search…  ( / )" /></div>
+          <select id="filterPriority" title="Filter by priority">
+            <option value="">All priorities</option>
+            <option value="high">🔴 High</option>
+            <option value="medium">🟡 Medium</option>
+            <option value="low">🟢 Low</option>
+          </select>
+          <button class="icon-btn" id="bellBtn" title="Notifications">🔔<span class="bell-dot hidden" id="bellDot"></span></button>
+          <button class="icon-btn" id="paletteBtn" title="Command palette (Ctrl+K)">⌘</button>
+        </div>
+      </header>
+
+      <div class="bell-panel hidden" id="bellPanel"></div>
+
+      <section class="quickadd" id="quickAddBox">
+        <span class="qa-plus">＋</span>
+        <input id="quickAdd" placeholder='Add a task…  e.g. "Check Payex errors every mon wed fri 10am !high #payex"   ( N )' autocomplete="off" />
+        <div class="qa-chips" id="qaChips"></div>
+      </section>
+
+      <section class="content" id="content"></section>
+    </main>
+
+    <!-- Details drawer -->
+    <aside class="drawer" id="drawer"></aside>
+    <div class="nav-backdrop" id="navBackdrop"></div>
+  </div>
+
+  <!-- Focus overlay -->
+  <div class="focus hidden" id="focus">
+    <div class="focus-inner">
+      <div class="focus-label" id="focusLabel">Focus</div>
+      <div class="focus-task" id="focusTask"></div>
+      <div class="focus-ring-wrap">
+        <svg viewBox="0 0 220 220" class="focus-ring"><circle cx="110" cy="110" r="96" class="fr-bg"/><circle cx="110" cy="110" r="96" class="fr-fg" id="focusRing"/></svg>
+        <div class="focus-time" id="focusTime">25:00</div>
+      </div>
+      <div class="focus-btns">
+        <button id="focusPause" class="btn">⏸ Pause</button>
+        <button id="focusStop" class="btn ghost">■ Stop</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Command palette -->
+  <div class="palette hidden" id="palette">
+    <div class="palette-box">
+      <input id="paletteInput" placeholder="Type a command or search tasks…" />
+      <div class="palette-list" id="paletteList"></div>
+    </div>
+  </div>
+
+  <!-- Picker (what next) -->
+  <div class="modal hidden" id="modal"><div class="modal-box" id="modalBox"></div></div>
+
+  <div class="toasts" id="toasts"></div>
+  <canvas id="confetti"></canvas>
+
+  <script src="../shared/time.js"></script>
+  <script src="../shared/parse.js"></script>
+  <script src="../shared/game.js"></script>
+  <script src="../shared/env.js"></script>
+  <script src="../shared/webclient.js"></script>
+  <script src="../shared/devmock.js"></script>
+  <script src="tracker.js"></script>
+</body>
+</html>

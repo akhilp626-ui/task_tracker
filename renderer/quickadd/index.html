@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'" />
+  <title>Quick add</title>
+  <style>
+    html, body { margin: 0; background: transparent; font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif; overflow: hidden; }
+    .box {
+      margin: 12px; background: rgba(28, 26, 44, 0.96); color: #fff; border-radius: 18px; padding: 14px 18px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08); animation: drop 0.18s ease-out;
+    }
+    @keyframes drop { from { transform: translateY(-8px); opacity: 0; } }
+    .row { display: flex; align-items: center; gap: 10px; }
+    .plus { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, #7c5cff, #ec4899); display: grid; place-items: center; font-weight: 800; }
+    input { flex: 1; border: 0; outline: none; background: transparent; color: #fff; font-size: 18px; padding: 6px 0; }
+    input::placeholder { color: rgba(255, 255, 255, 0.45); }
+    .chips { display: flex; gap: 6px; margin-top: 10px; min-height: 22px; flex-wrap: wrap; font-size: 12px; }
+    .chip { background: rgba(255, 255, 255, 0.1); padding: 2px 9px; border-radius: 99px; }
+    .hint { color: rgba(255, 255, 255, 0.45); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div class="row"><div class="plus">＋</div><input id="q" placeholder="Add a task… e.g. Submit report tomorrow 5pm !high #work" autofocus /></div>
+    <div class="chips" id="chips"><span class="hint">Enter to add · Esc to close · try "INC0012345 @acme", "every mon wed fri", "in 2 hours", "!high", "#tag"</span></div>
+  </div>
+  <script src="../shared/time.js"></script>
+  <script src="../shared/parse.js"></script>
+  <script src="quickadd.js"></script>
+</body>
+</html>

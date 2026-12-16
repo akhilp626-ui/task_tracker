@@ -1,0 +1,374 @@
+// Multi-user Task Tracker server: sign-in, roles, shared and assigned tasks, live updates, reminders.
+// Serves the same tracker screens used by the desktop app, for browsers and phones.
+//   node server/server.js            (PORT, DATA_DIR, TZ and COOKIE_SECURE can be set in the environment)
+const path = require('path');
+const express = require('express');
+const { DB, checkPassword, validatePassword } = require('./db.js');
+const { actions } = require('../main/actions.js');
+const { Scheduler } = require('../main/scheduler.js');
+
+const ROOT = path.join(__dirname, '..');
+const PORT = Number(process.env.PORT) || 8080;
+const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
+const COOKIE = 'tt_session';
+const db = new DB(path.join(DATA_DIR, 'tracker.db'));
+
+const app = express();
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'SAMEORIGIN',
+    'Referrer-Policy': 'same-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  });
+  next();
+});
+app.use(express.json({ limit: '1mb' }));
+
+// ---------------- helpers ----------------
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const isPrivileged = (u) => u.role === 'admin' || u.role === 'manager';
+const canSee = (u, t) => isPrivileged(u) || t.ownerId === u.id || t.assigneeId === u.id || (t.subtasks || []).some((s) => s.assigneeId === u.id);
+const isMine = (u, t) => (t.assigneeId ? t.assigneeId === u.id : t.ownerId === u.id);
+const canEdit = (u, t) => isPrivileged(u) || t.ownerId === u.id || t.assigneeId === u.id;
+const canDelete = (u, t) => isPrivileged(u) || t.ownerId === u.id;
+
+function readCookie(req, name) {
+  const m = (req.headers.cookie || '').split(';').map((x) => x.trim()).find((x) => x.startsWith(name + '='));
+  return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
+}
+
+function setSessionCookie(req, res, token, maxAgeSec) {
+  const secure = process.env.COOKIE_SECURE === 'true' || req.secure;
+  res.append('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure ? '; Secure' : ''}`);
+}
+
+function userDirectory() {
+  return db.listUsers().filter((u) => u.active).map((u) => ({ id: u.id, name: u.name, username: u.username, role: u.role }));
+}
+
+// What one user sees: their personal data, their own/assigned tasks, and the team tasks they may view.
+function stateFor(u) {
+  const personal = db.personal(u.id);
+  const visible = db.allTasks().filter((t) => canSee(u, t));
+  return {
+    ...personal,
+    tasks: visible.filter((t) => isMine(u, t)),
+    teamTasks: visible.filter((t) => !isMine(u, t)),
+    me: { id: u.id, name: u.name, username: u.username, role: u.role },
+    users: userDirectory(),
+    web: true,
+  };
+}
+
+// ---------------- auth ----------------
+const failures = new Map(); // key -> {count, until}
+function tooManyAttempts(key) {
+  const f = failures.get(key);
+  return f && f.count >= 5 && f.until > Date.now();
+}
+function noteFailure(key) {
+  const f = failures.get(key) || { count: 0, until: 0 };
+  f.count = f.until < Date.now() && f.count >= 5 ? 1 : f.count + 1;
+  f.until = Date.now() + 10 * 60000;
+  failures.set(key, f);
+}
+
+function auth(req, res, next) {
+  const u = db.sessionUser(readCookie(req, COOKIE));
+  if (!u) return res.status(401).json({ error: 'Please sign in.' });
+  req.user = u;
+  next();
+}
+
+// Requests that change data must be JSON with our header: browsers will not send that cross-site without permission.
+function sameSite(req, res, next) {
+  if (req.method !== 'GET' && (req.get('x-tt') !== '1' || !req.is('application/json'))) return res.status(403).json({ error: 'Bad request origin.' });
+  next();
+}
+
+function passwordChanged(req, res, next) {
+  if (req.user.must_change) return res.status(403).json({ error: 'PASSWORD_CHANGE_REQUIRED' });
+  next();
+}
+
+function adminOnly(req, res, next) {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only the administrator can do this.' });
+  next();
+}
+
+const api = express.Router();
+api.use(sameSite);
+
+api.post('/login', (req, res) => {
+  const { username, password } = req.body || {};
+  const key = `${req.ip}|${String(username || '').toLowerCase()}`;
+  if (tooManyAttempts(key)) return res.status(429).json({ error: 'Too many attempts. Try again in 10 minutes.' });
+  const u = db.userByName(username);
+  if (!u || !u.active || !checkPassword(password, u.password)) {
+    noteFailure(key);
+    return res.status(401).json({ error: 'Wrong user name or password.' });
+  }
+  failures.delete(key);
+  const days = 14;
+  setSessionCookie(req, res, db.createSession(u.id, days), days * 86400);
+  res.json({ user: db.publicUser(u) });
+});
+
+api.post('/logout', (req, res) => {
+  db.deleteSession(readCookie(req, COOKIE));
+  setSessionCookie(req, res, '', 0);
+  res.json({ ok: true });
+});
+
+api.use(auth);
+
+api.get('/me', (req, res) => res.json({ user: db.publicUser(req.user) }));
+
+api.post('/password', (req, res) => {
+  const { current, next: pw } = req.body || {};
+  if (!checkPassword(current, req.user.password)) return res.status(400).json({ error: 'Your current password is wrong.' });
+  try {
+    validatePassword(pw);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+  db.setPassword(req.user.id, pw, false);
+  db.deleteSessionsFor(req.user.id, readCookie(req, COOKIE)); // sign out other devices
+  res.json({ ok: true });
+});
+
+api.use(passwordChanged);
+
+api.get('/state', (req, res) => res.json(stateFor(req.user)));
+api.get('/users', (req, res) => res.json(userDirectory()));
+
+// ---------------- actions on tasks and personal data ----------------
+const undoStacks = new Map(); // userId -> [{personal, tasks: {id: before|null}}]
+const BLOCKED = new Set(['importData']);
+
+function notifyUser(userId, alert) {
+  const p = db.personal(userId);
+  alert.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  alert.at = new Date().toISOString();
+  p.notifications.unshift({ id: alert.id, at: alert.at, title: alert.title, body: alert.body, kind: alert.kind });
+  p.notifications = p.notifications.slice(0, 50);
+  db.savePersonal(userId, p);
+  sendTo(userId, 'alert', alert);
+}
+
+function runUserAction(u, name, payload) {
+  if (!Object.prototype.hasOwnProperty.call(actions, name) || BLOCKED.has(name)) throw new Error('Unknown action.');
+  const personal = db.personal(u.id);
+  const visible = db.allTasks().filter((t) => canSee(u, t));
+  const before = new Map(visible.map((t) => [t.id, JSON.stringify(t)]));
+  const state = { ...personal, tasks: clone(visible) };
+  const events = [];
+  const result = actions[name](state, payload || {}, events);
+
+  const users = new Map(db.listUsers().map((x) => [x.id, x]));
+  const validAssignee = (id) => !id || (users.get(id) && users.get(id).active);
+  const after = new Map(state.tasks.map((t) => [t.id, t]));
+  const changes = []; // {id, before, after}
+  const alerts = [];
+
+  db.transaction(() => {
+    for (const [id, t] of after) {
+      const old = before.has(id) ? JSON.parse(before.get(id)) : null;
+      if (old && JSON.stringify(t) === before.get(id)) continue;
+      if (!old) {
+        // a new task: owned by the person who created it (a recurring copy keeps its owner)
+        const fromRecurring = name === 'setStatus' || name === 'toggleDone';
+        if (!fromRecurring || !t.ownerId) t.ownerId = u.id;
+      } else if (!canEdit(u, old)) {
+        // someone with only a subtask may tick their own subtasks and nothing else
+        const probe = clone(t);
+        probe.subtasks.forEach((s) => {
+          const o = old.subtasks.find((x) => x.id === s.id);
+          if (o && o.assigneeId === u.id) { s.done = o.done; s.doneAt = o.doneAt; }
+        });
+        if (JSON.stringify(probe) !== JSON.stringify(old)) throw new Error('You can only tick the subtasks assigned to you on this task.');
+      } else if (old.ownerId !== t.ownerId) {
+        throw new Error('The owner of a task cannot be changed.');
+      }
+      if (!validAssignee(t.assigneeId) || t.subtasks.some((s) => !validAssignee(s.assigneeId))) throw new Error('That person is not an active user.');
+      db.saveTask(t);
+      changes.push({ id, before: old, after: t });
+
+      // tell people about what concerns them
+      if (t.assigneeId && t.assigneeId !== u.id && (!old || old.assigneeId !== t.assigneeId)) {
+        alerts.push([t.assigneeId, { kind: 'assigned', title: `📥 ${u.name} assigned you a task`, body: t.title, taskId: t.id }]);
+      }
+      t.subtasks.forEach((s) => {
+        const o = old && old.subtasks.find((x) => x.id === s.id);
+        if (s.assigneeId && s.assigneeId !== u.id && (!o || o.assigneeId !== s.assigneeId)) {
+          alerts.push([s.assigneeId, { kind: 'assigned', title: `📥 ${u.name} gave you a subtask`, body: `${s.title} (in "${t.title}")`, taskId: t.id }]);
+        }
+        if (o && s.done && !o.done && t.ownerId !== u.id) {
+          alerts.push([t.ownerId, { kind: 'done', title: `☑️ ${u.name} finished a subtask`, body: `${s.title} (in "${t.title}")`, taskId: t.id }]);
+        }
+      });
+      if (old && t.status === 'done' && old.status !== 'done' && t.ownerId !== u.id) {
+        alerts.push([t.ownerId, { kind: 'done', title: `✅ ${u.name} finished a task`, body: t.title, taskId: t.id }]);
+      }
+    }
+    for (const [id, raw] of before) {
+      if (after.has(id)) continue;
+      const old = JSON.parse(raw);
+      if (!canDelete(u, old)) throw new Error('Only the person who created this task (or a manager) can delete it.');
+      db.deleteTask(id);
+      changes.push({ id, before: old, after: null });
+    }
+    const p = { ...state };
+    delete p.tasks;
+    db.savePersonal(u.id, p);
+  });
+
+  if (name !== 'setSettings' && name !== 'clearNotifications') {
+    const stack = undoStacks.get(u.id) || [];
+    stack.push({ personal, tasks: changes.map((c) => ({ id: c.id, before: c.before })) });
+    if (stack.length > 30) stack.shift();
+    undoStacks.set(u.id, stack);
+  }
+  alerts.forEach(([uid, a]) => notifyUser(uid, a));
+  if (changes.length) broadcastChange(u.id);
+  return { result: result && typeof result === 'object' ? clone(result) : result, events };
+}
+
+api.post('/action', (req, res) => {
+  const { name, payload } = req.body || {};
+  try {
+    const out = runUserAction(req.user, String(name), payload);
+    res.json({ ...out, state: stateFor(req.user) });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+api.post('/undo', (req, res) => {
+  const stack = undoStacks.get(req.user.id) || [];
+  const last = stack.pop();
+  if (!last) return res.json({ ok: false, state: stateFor(req.user) });
+  db.transaction(() => {
+    db.savePersonal(req.user.id, last.personal);
+    for (const c of last.tasks) {
+      const current = db.task(c.id);
+      if (current && !canEdit(req.user, current)) continue;
+      if (c.before) db.saveTask(c.before);
+      else db.deleteTask(c.id);
+    }
+  });
+  broadcastChange(req.user.id);
+  res.json({ ok: true, state: stateFor(req.user) });
+});
+
+api.get('/export', (req, res) => {
+  const s = stateFor(req.user);
+  res.set('Content-Disposition', `attachment; filename="task-tracker-${new Date().toISOString().slice(0, 10)}.json"`);
+  res.json({ ...s, users: undefined });
+});
+
+// ---------------- administrator: users and roles ----------------
+api.get('/admin/users', adminOnly, (req, res) => res.json(db.listUsers()));
+api.post('/admin/users', adminOnly, (req, res) => {
+  try {
+    res.json(db.createUser(req.body || {}));
+    broadcastAll('users');
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+api.patch('/admin/users/:id', adminOnly, (req, res) => {
+  try {
+    const { name, role, active } = req.body || {};
+    res.json(db.updateUser(req.params.id, { name, role, active }));
+    broadcastAll('users');
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+api.post('/admin/users/:id/password', adminOnly, (req, res) => {
+  const u = db.userById(req.params.id);
+  if (!u) return res.status(404).json({ error: 'User not found.' });
+  const pw = (req.body || {}).password;
+  if (typeof pw !== 'string' || pw.length < 8) return res.status(400).json({ error: 'Temporary password must be at least 8 characters.' });
+  db.setPassword(u.id, pw, u.id !== req.user.id);
+  db.deleteSessionsFor(u.id, u.id === req.user.id ? readCookie(req, COOKIE) : null);
+  res.json({ ok: true });
+});
+
+// ---------------- live updates (server-sent events) ----------------
+const streams = new Map(); // userId -> Set(res)
+api.get('/stream', (req, res) => {
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.flushHeaders();
+  res.write('retry: 5000\n\n');
+  const set = streams.get(req.user.id) || new Set();
+  set.add(res);
+  streams.set(req.user.id, set);
+  req.on('close', () => set.delete(res));
+});
+function sendTo(userId, type, data) {
+  for (const res of streams.get(userId) || []) res.write(`event: ${type}\ndata: ${JSON.stringify(data || {})}\n\n`);
+}
+function broadcastChange(fromUserId) {
+  for (const uid of streams.keys()) sendTo(uid, 'changed', { by: fromUserId });
+}
+function broadcastAll(type) {
+  for (const uid of streams.keys()) sendTo(uid, type, {});
+}
+setInterval(() => {
+  for (const set of streams.values()) for (const res of set) res.write(': ping\n\n');
+}, 25000);
+
+app.use('/api', api);
+
+// ---------------- reminders for every user ----------------
+function reminderTick() {
+  for (const pu of db.listUsers()) {
+    if (!pu.active) continue;
+    const u = db.userById(pu.id);
+    const personal = db.personal(u.id);
+    const mine = db.allTasks().filter((t) => isMine(u, t));
+    const before = new Map(mine.map((t) => [t.id, JSON.stringify(t)]));
+    const fakeStore = { state: { ...personal, tasks: mine }, save() {} };
+    const alerts = [];
+    new Scheduler(fakeStore, (a) => alerts.push(a)).tick();
+    const s = fakeStore.state;
+    for (const t of s.tasks) if (before.get(t.id) !== JSON.stringify(t)) db.saveTask(t);
+    const p = { ...s };
+    delete p.tasks;
+    db.savePersonal(u.id, p);
+    alerts.forEach((a) => notifyUser(u.id, a));
+  }
+  db.pruneSessions();
+}
+setInterval(reminderTick, 30000);
+
+// ---------------- pages ----------------
+const noCache = (res) => res.set('Cache-Control', 'no-cache');
+app.get('/', (req, res) => res.redirect(db.sessionUser(readCookie(req, COOKIE)) ? '/renderer/tracker/index.html' : '/login'));
+app.get('/login', (req, res) => { noCache(res); res.sendFile(path.join(ROOT, 'renderer/web/login.html')); });
+app.get('/renderer/shared/env.js', (req, res) => { noCache(res); res.type('js').send('window.TT_SERVER = true;'); });
+app.get('/sw.js', (req, res) => { noCache(res); res.sendFile(path.join(ROOT, 'renderer/web/sw.js')); });
+app.get('/manifest.webmanifest', (req, res) => res.type('application/manifest+json').sendFile(path.join(ROOT, 'renderer/web/manifest.webmanifest')));
+app.use('/renderer/tracker', express.static(path.join(ROOT, 'renderer/tracker'), { setHeaders: noCache }));
+app.use('/renderer/shared', express.static(path.join(ROOT, 'renderer/shared'), { setHeaders: noCache }));
+app.use('/renderer/web', express.static(path.join(ROOT, 'renderer/web'), { setHeaders: noCache }));
+app.use('/assets', express.static(path.join(ROOT, 'assets')));
+// Todo, the 3D companion, and only the library files it needs
+app.use('/renderer/companion', express.static(path.join(ROOT, 'renderer/companion'), { setHeaders: noCache }));
+app.use('/node_modules/three/build', express.static(path.join(ROOT, 'node_modules/three/build')));
+app.use('/node_modules/three/examples/jsm', express.static(path.join(ROOT, 'node_modules/three/examples/jsm')));
+app.use('/node_modules/@pixiv/three-vrm/lib', express.static(path.join(ROOT, 'node_modules/@pixiv/three-vrm/lib')));
+app.get('/healthz', (req, res) => res.json({ ok: true }));
+
+if (require.main === module || process.env.TT_LISTEN) {
+  app.listen(PORT, () => {
+    console.log(`Task Tracker server on http://localhost:${PORT}  (data: ${DATA_DIR}, time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone})`);
+  });
+}
+
+module.exports = { app, db, reminderTick };

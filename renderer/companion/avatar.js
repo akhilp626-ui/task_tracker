@@ -1,0 +1,493 @@
+// Todo's 3D body: a built-in anime character, or the user's own VRM model.
+// Both use the same bone names and pose conventions as VRM "normalized" bones
+// (T-pose at rest, facing +Z), so one animation system drives either.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
+
+const BONES = ['hips', 'spine', 'chest', 'neck', 'head', 'leftUpperArm', 'leftLowerArm', 'rightUpperArm', 'rightLowerArm', 'leftUpperLeg', 'rightUpperLeg'];
+const TARGET_HEIGHT = 1.6;
+
+// ---------------- toon helpers ----------------
+function gradientMap() {
+  const data = new Uint8Array([90, 90, 90, 255, 190, 190, 190, 255, 255, 255, 255, 255]);
+  const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
+  tex.minFilter = tex.magFilter = THREE.NearestFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+const GRAD = gradientMap();
+const toon = (color) => new THREE.MeshToonMaterial({ color, gradientMap: GRAD });
+const flat = (color, extra = {}) => new THREE.MeshBasicMaterial({ color, ...extra });
+const OUTLINE = new THREE.MeshBasicMaterial({ color: 0x2a2140, side: THREE.BackSide });
+
+function withOutline(mesh, k = 1.045) {
+  const o = new THREE.Mesh(mesh.geometry, OUTLINE);
+  o.scale.setScalar(k);
+  o.raycast = () => {};
+  mesh.add(o);
+  return mesh;
+}
+
+// ---------------- built-in anime character ----------------
+function buildDefaultCharacter() {
+  const C = {
+    skin: 0xffe0cf, hair: 0x4a3a6b, hairHi: 0x6a54a0, hoodie: 0x8b6cff, hoodieDark: 0x6f52e0,
+    pants: 0x2f3152, shoe: 0xffffff, iris: 0x2bb3c9, mouth: 0x9e2d4a, blush: 0xff8fab,
+  };
+  const root = new THREE.Group();
+  const bones = {};
+  const mk = (name, parent, x, y, z) => {
+    const g = new THREE.Group();
+    g.name = name;
+    g.position.set(x, y, z);
+    parent.add(g);
+    bones[name] = g;
+    return g;
+  };
+
+  const hips = mk('hips', root, 0, 0.74, 0);
+  const spine = mk('spine', hips, 0, 0.02, 0);
+  const chest = mk('chest', spine, 0, 0.2, 0);
+  const neck = mk('neck', chest, 0, 0.29, 0);
+  const head = mk('head', neck, 0, 0.05, 0);
+
+  // body
+  const torso = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.22, 0.48, 24), toon(C.hoodie)));
+  torso.position.y = 0.06;
+  chest.add(torso);
+  const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.02), toon(C.hoodieDark));
+  pocket.position.set(0, -0.08, 0.2);
+  pocket.rotation.x = -0.15;
+  chest.add(pocket);
+  const hood = withOutline(new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.05, 10, 24), toon(C.hoodieDark)));
+  hood.position.set(0, 0.27, -0.06);
+  hood.rotation.x = Math.PI / 2.3;
+  chest.add(hood);
+  // drawstrings
+  [-0.05, 0.05].forEach((x) => {
+    const s = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.12), flat(0xffffff));
+    s.position.set(x, 0.17, 0.17);
+    chest.add(s);
+  });
+  const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.1, 12), toon(C.skin));
+  neckMesh.position.y = 0;
+  neck.add(neckMesh);
+
+  // head
+  const headMesh = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.3, 40, 32), toon(C.skin)), 1.03);
+  headMesh.scale.set(1, 0.97, 0.95);
+  headMesh.position.y = 0.27;
+  head.add(headMesh);
+
+  // hair: top cap + back + bangs + side locks + ahoge
+  const hairMat = toon(C.hair);
+  const top = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.325, 40, 20, 0, Math.PI * 2, 0, Math.PI * 0.43), hairMat), 1.025);
+  top.position.set(0, 0.285, -0.01);
+  head.add(top);
+  const back = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.33, 40, 24, Math.PI, Math.PI, 0, Math.PI * 0.82), hairMat), 1.02);
+  back.position.set(0, 0.28, -0.015);
+  head.add(back);
+  const bang = (x, len, rz, ry = 0) => {
+    const b = withOutline(new THREE.Mesh(new THREE.ConeGeometry(0.075, len, 10), hairMat), 1.06);
+    b.position.set(x, 0.47 - len / 2 + 0.06, 0.235 - Math.abs(x) * 0.35);
+    b.rotation.set(Math.PI + 0.32, ry, rz);
+    head.add(b);
+  };
+  bang(-0.17, 0.2, -0.25, 0.3);
+  bang(-0.08, 0.24, -0.1, 0.1);
+  bang(0.01, 0.2, 0.05, 0);
+  bang(0.1, 0.25, 0.12, -0.1);
+  bang(0.18, 0.19, 0.28, -0.3);
+  [-1, 1].forEach((s) => {
+    const lock = withOutline(new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.42, 10), hairMat), 1.05);
+    lock.position.set(0.27 * s, 0.13, 0.05);
+    lock.rotation.set(Math.PI, 0, -0.12 * s);
+    head.add(lock);
+  });
+  const ahoge = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.016, 8, 20, Math.PI * 1.1), toon(C.hairHi));
+  ahoge.position.set(0.03, 0.62, 0);
+  ahoge.rotation.set(0, Math.PI / 2, 0.4);
+  head.add(ahoge);
+  bones.ahoge = ahoge;
+
+  // face (flat-shaded anime parts placed on the face surface)
+  const face = new THREE.Group();
+  face.position.y = 0.27;
+  head.add(face);
+  const onFace = (obj, x, y, lift = 0.0) => {
+    const r = 0.3;
+    const z = Math.sqrt(Math.max(0, r * r - x * x - y * y)) * 0.95 + 0.006 + lift;
+    obj.position.set(x, y, z);
+    obj.rotation.y = Math.atan2(x, z) * 0.9;
+    obj.rotation.x = -Math.atan2(y, z) * 0.9;
+    face.add(obj);
+    return obj;
+  };
+  const eyes = [];
+  [-1, 1].forEach((s) => {
+    const eye = new THREE.Group();
+    const white = new THREE.Mesh(new THREE.CircleGeometry(0.062, 32), flat(0xffffff));
+    white.scale.set(0.95, 1.25, 1);
+    const iris = new THREE.Mesh(new THREE.CircleGeometry(0.05, 32), flat(C.iris));
+    iris.scale.set(0.95, 1.22, 1);
+    iris.position.z = 0.002;
+    const irisDark = new THREE.Mesh(new THREE.CircleGeometry(0.05, 32, 0, Math.PI), flat(0x16627a));
+    irisDark.scale.set(0.95, 0.7, 1);
+    irisDark.position.set(0, 0.012, 0.003);
+    const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.022, 24), flat(0x101028));
+    pupil.position.z = 0.004;
+    const hi1 = new THREE.Mesh(new THREE.CircleGeometry(0.016, 16), flat(0xffffff));
+    hi1.position.set(0.018 * s, 0.03, 0.006);
+    const hi2 = new THREE.Mesh(new THREE.CircleGeometry(0.008, 12), flat(0xffffff));
+    hi2.position.set(-0.02 * s, -0.025, 0.006);
+    const irisGroup = new THREE.Group();
+    irisGroup.add(iris, irisDark, pupil, hi1, hi2);
+    const lash = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.011, 6, 24, Math.PI * 0.95), flat(0x221a33));
+    lash.scale.set(1, 1.2, 1);
+    lash.rotation.z = Math.PI * 0.025;
+    lash.position.z = 0.007;
+    // closed eye (happy ^ or sleeping line)
+    const closed = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.01, 6, 20, Math.PI), flat(0x221a33));
+    closed.position.z = 0.008;
+    closed.visible = false;
+    eye.add(white, irisGroup, lash, closed);
+    onFace(eye, 0.115 * s, -0.03);
+    eyes.push({ group: eye, iris: irisGroup, lash, closed, white, side: s });
+  });
+  const brows = [-1, 1].map((s) => {
+    const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.008, 0.06, 4, 8), flat(0x3b2d55));
+    b.rotation.z = Math.PI / 2;
+    const g = new THREE.Group();
+    g.add(b);
+    onFace(g, 0.115 * s, 0.085, 0.004);
+    g.userData.side = s;
+    return g;
+  });
+  const mouthOpen = new THREE.Mesh(new THREE.CircleGeometry(0.03, 24), flat(C.mouth));
+  const tongue = new THREE.Mesh(new THREE.CircleGeometry(0.018, 16, 0, Math.PI), flat(0xff7a95));
+  tongue.rotation.z = Math.PI;
+  tongue.position.set(0, -0.008, 0.001);
+  mouthOpen.add(tongue);
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.028, 0.0065, 6, 20, Math.PI), flat(0x5a2238));
+  smile.rotation.z = Math.PI;
+  const mouth = new THREE.Group();
+  mouth.add(mouthOpen, smile);
+  onFace(mouth, 0, -0.16, 0.002);
+  const blush = [-1, 1].map((s) => onFace(new THREE.Mesh(new THREE.CircleGeometry(0.04, 20), flat(C.blush, { transparent: true, opacity: 0.35 })), 0.19 * s, -0.1, 0.002));
+  blush.forEach((b) => (b.scale.y = 0.55));
+
+  // arms (T-pose along ±X)
+  const arm = (side) => {
+    const s = side === 'left' ? 1 : -1;
+    const upper = mk(side + 'UpperArm', chest, 0.19 * s, 0.22, 0);
+    const u = withOutline(new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.18, 6, 12), toon(C.hoodie)));
+    u.rotation.z = Math.PI / 2;
+    u.position.x = 0.12 * s;
+    upper.add(u);
+    const lower = mk(side + 'LowerArm', upper, 0.27 * s, 0, 0);
+    const l = withOutline(new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.16, 6, 12), toon(C.hoodie)));
+    l.rotation.z = Math.PI / 2;
+    l.position.x = 0.11 * s;
+    lower.add(l);
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.03, 16), toon(C.hoodieDark));
+    cuff.rotation.z = Math.PI / 2;
+    cuff.position.x = 0.21 * s;
+    lower.add(cuff);
+    const hand = mk(side + 'Hand', lower, 0.27 * s, 0, 0);
+    hand.add(withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 12), toon(C.skin))));
+  };
+  arm('left');
+  arm('right');
+
+  // legs
+  ['left', 'right'].forEach((side) => {
+    const s = side === 'left' ? 1 : -1;
+    const leg = mk(side + 'UpperLeg', hips, 0.09 * s, 0, 0);
+    const m = withOutline(new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.5, 6, 12), toon(C.pants)));
+    m.position.y = -0.33;
+    leg.add(m);
+    const shoe = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), toon(C.shoe)));
+    shoe.scale.set(0.95, 0.6, 1.35);
+    shoe.position.set(0, -0.69, 0.04);
+    leg.add(shoe);
+  });
+  const shorts = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.2, 0.14, 20), toon(C.pants)));
+  shorts.position.y = -0.02;
+  hips.add(shorts);
+
+  return {
+    kind: 'default',
+    root,
+    bones,
+    headTop: 0.6,
+    headRadius: 0.32,
+    face: { eyes, brows, mouthOpen, smile, blush, mouth },
+  };
+}
+
+// ---------------- props unlocked by level ----------------
+function buildProp(id, r) {
+  const g = new THREE.Group();
+  if (id === 'headphones') {
+    const band = withOutline(new THREE.Mesh(new THREE.TorusGeometry(r * 1.02, r * 0.07, 8, 30, Math.PI), toon(0x2b2b3a)));
+    band.position.y = -r * 0.55;
+    g.add(band);
+    [-1, 1].forEach((s) => {
+      const cup = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.28, r * 0.28, r * 0.18, 20), toon(0xff5fa2)));
+      cup.rotation.z = Math.PI / 2;
+      cup.position.set(r * 1.0 * s, -r * 0.6, 0);
+      g.add(cup);
+    });
+  } else if (id === 'party_hat') {
+    const cone = withOutline(new THREE.Mesh(new THREE.ConeGeometry(r * 0.38, r * 0.9, 20), toon(0xffc93c)));
+    cone.position.y = r * 0.35;
+    cone.rotation.z = -0.25;
+    const pom = new THREE.Mesh(new THREE.SphereGeometry(r * 0.1, 10, 8), toon(0xff5fa2));
+    pom.position.set(r * 0.2, r * 0.8, 0);
+    g.add(cone, pom);
+  } else if (id === 'crown') {
+    const base = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.42, r * 0.42, r * 0.22, 20, 1, true), toon(0xffd34d)));
+    base.material.side = THREE.DoubleSide;
+    g.add(base);
+    for (let i = 0; i < 5; i++) {
+      const sp = new THREE.Mesh(new THREE.ConeGeometry(r * 0.08, r * 0.22, 6), toon(0xffd34d));
+      const a = (i / 5) * Math.PI * 2;
+      sp.position.set(Math.sin(a) * r * 0.4, r * 0.2, Math.cos(a) * r * 0.4);
+      g.add(sp);
+    }
+  } else if (id === 'clipboard') {
+    const board = withOutline(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.26, 0.015), toon(0xc58b4a)));
+    const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.21), flat(0xffffff));
+    paper.position.z = 0.009;
+    for (let i = 0; i < 5; i++) {
+      const line = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.008), flat(i === 0 ? 0x8b6cff : 0xb8b8cc));
+      line.position.set(0, 0.07 - i * 0.035, 0.01);
+      paper.add(line);
+    }
+    const clip = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.025, 0.02), toon(0x9aa0b5));
+    clip.position.set(0, 0.13, 0.01);
+    g.add(board, paper, clip);
+  }
+  return g;
+}
+
+// ---------------- Avatar ----------------
+export class Avatar {
+  constructor(scene) {
+    this.scene = scene;
+    this.holder = new THREE.Group();
+    scene.add(this.holder);
+    this.model = null; // {kind, root, bones, vrm?, face?, headTop, headRadius}
+    this.expr = {};
+    this.pose = {}; // current smoothed rotations
+    this.lookTarget = new THREE.Object3D();
+    scene.add(this.lookTarget);
+    this.collider = null;
+    this.prop = null;
+    this.clipboard = null;
+    this.height = TARGET_HEIGHT;
+  }
+
+  async load(url) {
+    this.dispose();
+    let model = null;
+    if (url) {
+      try {
+        model = await this.loadVrm(url);
+      } catch (err) {
+        console.warn('Could not load VRM avatar, using the default one:', err.message);
+      }
+    }
+    if (!model) model = buildDefaultCharacter();
+    this.model = model;
+    this.holder.add(model.root);
+    this.normalize();
+    this.buildCollider();
+    this.pose = {};
+    return model.kind;
+  }
+
+  async loadVrm(url) {
+    const loader = new GLTFLoader();
+    loader.register((parser) => new VRMLoaderPlugin(parser));
+    const gltf = await loader.loadAsync(url);
+    const vrm = gltf.userData.vrm;
+    if (!vrm) throw new Error('Not a VRM file');
+    VRMUtils.removeUnnecessaryVertices(gltf.scene);
+    if (VRMUtils.combineSkeletons) VRMUtils.combineSkeletons(gltf.scene);
+    VRMUtils.rotateVRM0(vrm);
+    vrm.scene.traverse((o) => (o.frustumCulled = false));
+    const bones = {};
+    for (const b of [...BONES, 'leftHand', 'rightHand']) {
+      const n = vrm.humanoid.getNormalizedBoneNode(b);
+      if (n) bones[b] = n;
+    }
+    if (vrm.lookAt) vrm.lookAt.target = this.lookTarget;
+    return { kind: 'vrm', root: vrm.scene, bones, vrm, headTop: 0, headRadius: 0 };
+  }
+
+  normalize() {
+    const m = this.model;
+    if (m.vrm) m.vrm.update(0);
+    m.root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(m.root);
+    const h = box.max.y - box.min.y || 1;
+    const s = TARGET_HEIGHT / h;
+    m.root.scale.multiplyScalar(s);
+    m.root.position.y -= box.min.y * s;
+    m.root.updateMatrixWorld(true);
+    this.scale = s;
+    if (m.kind === 'vrm') {
+      const head = m.vrm.humanoid.getRawBoneNode('head');
+      const hp = new THREE.Vector3();
+      head.getWorldPosition(hp);
+      const top = TARGET_HEIGHT;
+      m.headWorldY = hp.y;
+      m.headTop = (top - hp.y) / s; // local to the raw head bone (unscaled)
+      m.headRadius = ((top - hp.y) * 0.55) / s;
+      m.headBone = head;
+    } else {
+      m.headBone = m.bones.head;
+      m.headWorldY = 0;
+    }
+  }
+
+  buildCollider() {
+    const box = new THREE.Box3().setFromObject(this.model.root);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const geo = new THREE.BoxGeometry(size.x * 0.55, size.y * 0.98, Math.max(0.3, size.z));
+    const mat = new THREE.MeshBasicMaterial({ visible: false });
+    this.collider = new THREE.Mesh(geo, mat);
+    this.collider.position.set(0, size.y / 2, 0);
+    this.holder.add(this.collider);
+  }
+
+  setProp(id) {
+    if (this.propId === id) return;
+    this.propId = id;
+    if (this.prop) this.prop.parent.remove(this.prop);
+    this.prop = null;
+    if (!id || !this.model) return;
+    const m = this.model;
+    const r = m.headRadius;
+    const p = buildProp(id, r);
+    p.position.y = m.kind === 'vrm' ? m.headTop - r * 0.3 : m.headTop - r * 0.05;
+    if (id === 'headphones') p.position.y = m.kind === 'vrm' ? m.headTop * 0.62 : 0.5;
+    m.headBone.add(p);
+    this.prop = p;
+  }
+
+  showClipboard(v) {
+    const m = this.model;
+    if (!m) return;
+    if (!this.clipboard) {
+      this.clipboard = buildProp('clipboard', 1);
+      const hand = m.kind === 'vrm' ? m.vrm.humanoid.getRawBoneNode('leftHand') : m.bones.leftHand;
+      if (!hand) return;
+      if (m.kind === 'vrm') this.clipboard.scale.setScalar(1 / this.scale);
+      this.clipboard.position.set(m.kind === 'vrm' ? 0.06 / this.scale : 0.05, 0.08 / (m.kind === 'vrm' ? this.scale : 1), 0.05);
+      this.clipboard.rotation.set(-0.3, -0.6, 0);
+      hand.add(this.clipboard);
+    }
+    this.clipboard.visible = v;
+  }
+
+  dispose() {
+    if (this.model) {
+      this.holder.remove(this.model.root);
+      if (this.model.vrm) VRMUtils.deepDispose(this.model.root);
+    }
+    if (this.collider) this.holder.remove(this.collider);
+    this.model = null;
+    this.prop = null;
+    this.propId = null;
+    this.clipboard = null;
+  }
+
+  // Apply a full pose: {bone: [x,y,z]} plus root offset, smoothed.
+  applyPose(target, dt, rootY = 0) {
+    const m = this.model;
+    if (!m) return;
+    const k = 1 - Math.exp(-dt * 12);
+    for (const b of BONES) {
+      const node = m.bones[b];
+      if (!node) continue;
+      const tgt = target[b] || [0, 0, 0];
+      const cur = (this.pose[b] = this.pose[b] || [0, 0, 0]);
+      for (let i = 0; i < 3; i++) cur[i] += (tgt[i] - cur[i]) * k;
+      node.rotation.set(cur[0], cur[1], cur[2]);
+    }
+    this.holder.position.y += (rootY - this.holder.position.y) * Math.min(1, k * 1.5);
+  }
+
+  // expression weights: happy, sad, angry, surprised, relaxed, blink, aa, ih, ou, ee, oh
+  applyExpressions(e) {
+    const m = this.model;
+    if (!m) return;
+    if (m.vrm && m.vrm.expressionManager) {
+      const em = m.vrm.expressionManager;
+      for (const name of ['happy', 'sad', 'angry', 'surprised', 'relaxed', 'blink', 'aa', 'ih', 'ou', 'ee', 'oh']) {
+        if (em.getExpression(name)) em.setValue(name, Math.max(0, Math.min(1, e[name] || 0)));
+      }
+      return;
+    }
+    // built-in face
+    const f = m.face;
+    const blink = Math.min(1, (e.blink || 0) + (e.relaxed || 0) * 0.45);
+    const eyesClosedHappy = (e.happy || 0) > 0.75 && (e.aa || e.oh || 0) < 0.2;
+    f.eyes.forEach((eye) => {
+      const open = Math.max(0.05, 1 - blink) * (1 + (e.surprised || 0) * 0.15);
+      const closed = open < 0.25 || eyesClosedHappy;
+      eye.white.visible = eye.iris.visible = !closed;
+      eye.lash.visible = !closed;
+      eye.closed.visible = closed;
+      eye.closed.rotation.z = eyesClosedHappy ? 0 : Math.PI; // ^ when happy, ‿ when sleeping
+      eye.closed.position.y = eyesClosedHappy ? -0.02 : 0.01;
+      eye.group.scale.y = closed ? 1 : open;
+      eye.iris.position.x = (this.eyeLook?.x || 0) * 0.018;
+      eye.iris.position.y = (this.eyeLook?.y || 0) * 0.018;
+    });
+    f.brows.forEach((b) => {
+      const s = b.userData.side;
+      const sad = e.sad || 0;
+      const angry = e.angry || 0;
+      b.rotation.z = (sad * 0.35 - angry * 0.4) * -s;
+      b.position.y = 0.085 + (e.surprised || 0) * 0.03 + sad * 0.01 - angry * 0.01;
+    });
+    // mouth
+    const aa = e.aa || 0, ih = e.ih || 0, ou = e.ou || 0, ee = e.ee || 0, oh = e.oh || 0;
+    const open = Math.min(1, aa + ih * 0.5 + ou * 0.7 + ee * 0.5 + oh * 0.9 + (e.surprised || 0) * 0.5);
+    const width = 1 + ih * 0.35 + ee * 0.45 - ou * 0.4 - oh * 0.15 + (e.happy || 0) * 0.15;
+    f.mouthOpen.visible = open > 0.08;
+    f.smile.visible = !f.mouthOpen.visible;
+    f.mouthOpen.scale.set(width * 0.95, 0.25 + open * 1.0, 1);
+    const sadMouth = (e.sad || 0) > 0.3;
+    f.smile.rotation.z = sadMouth ? 0 : Math.PI;
+    f.smile.position.y = sadMouth ? -0.015 : 0;
+    f.smile.scale.set(0.85 + (e.happy || 0) * 0.5, 0.7 + (e.happy || 0) * 0.5, 1);
+    f.blush.forEach((b) => (b.material.opacity = 0.25 + (e.happy || 0) * 0.35));
+  }
+
+  setEyeLook(x, y) {
+    this.eyeLook = { x, y };
+  }
+
+  update(dt) {
+    if (this.model && this.model.vrm) this.model.vrm.update(dt);
+    if (this.model && this.model.bones.ahoge) {
+      this.model.bones.ahoge.rotation.x = Math.sin(performance.now() / 300) * 0.08;
+    }
+  }
+
+  hit(raycaster) {
+    return this.collider ? raycaster.intersectObject(this.collider, false).length > 0 : false;
+  }
+
+  headScreenY(camera, h) {
+    const v = new THREE.Vector3(0, TARGET_HEIGHT * 1.02 + this.holder.position.y, 0);
+    v.project(camera);
+    return ((1 - v.y) / 2) * h;
+  }
+}

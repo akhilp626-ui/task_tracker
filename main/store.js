@@ -1,0 +1,116 @@
+// Loads and saves the app data as a JSON file in the user's AppData folder.
+const fs = require('fs');
+const path = require('path');
+
+const DEFAULT_SETTINGS = {
+  theme: 'auto', // auto | light | dark | ocean | sunset | forest
+  dailyGoal: 5,
+  sound: true,
+  dnd: false,
+  quietEnabled: true,
+  quietStart: '22:00',
+  quietEnd: '07:00',
+  morningSummary: '09:00',
+  streakSaver: '20:00',
+  focusMinutes: 25,
+  breakMinutes: 5,
+  startWithWindows: false,
+  timesheet: {
+    dailyEnabled: true,
+    dailyTime: '17:30',
+    dailyDays: [1, 2, 3, 4, 5],
+    weeklyEnabled: true,
+    weeklyDay: 5,
+    weeklyTime: '16:00',
+    repeatMinutes: 30,
+    workdayEnd: '21:00',
+    url: '',
+  },
+  companion: {
+    enabled: true,
+    name: 'Todo',
+    personality: 'cheerful', // cheerful | calm | sassy
+    size: 'medium',
+    voice: '',
+    rate: 1,
+    pitch: 1.15,
+    volume: 1,
+    mute: false,
+    vrmFile: '', // file name inside userData when a custom avatar is loaded
+  },
+  ai: { apiKeyEnc: '', model: 'claude-opus-5-5' },
+  // client ticketing systems: {name, url} where url may contain {id}
+  tickets: { systems: [] },
+};
+
+function defaultState() {
+  return {
+    version: 1,
+    tasks: [],
+    timeLog: [],
+    reminders: [], // custom repeating reminders {id,text,everyMinutes,next}
+    notifications: [],
+    timesheet: { daily: {}, weekly: {}, lastDailyRemind: null, lastWeeklyRemind: null, snoozeUntil: null },
+    game: { xp: 0, streak: 0, bestStreak: 0, lastDoneDay: null, badges: [], doneByDay: {}, focusSessions: 0, timesheetStreak: 0 },
+    meta: { lastMorning: null, lastStreakSaver: null, created: new Date().toISOString() },
+    settings: JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
+  };
+}
+
+function deepMerge(base, extra) {
+  if (Array.isArray(base) || typeof base !== 'object' || base === null) return extra === undefined ? base : extra;
+  const out = { ...base };
+  for (const k of Object.keys(extra || {})) {
+    out[k] = k in base && typeof base[k] === 'object' && base[k] !== null && !Array.isArray(base[k])
+      ? deepMerge(base[k], extra[k])
+      : extra[k];
+  }
+  return out;
+}
+
+class Store {
+  constructor(dir) {
+    this.dir = dir;
+    this.file = path.join(dir, 'tasks.json');
+    this.state = defaultState();
+    this.timer = null;
+  }
+
+  load() {
+    try {
+      if (fs.existsSync(this.file)) {
+        const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+        this.state = deepMerge(defaultState(), raw);
+      }
+    } catch (err) {
+      // Keep a copy of a damaged file instead of overwriting it.
+      try { fs.copyFileSync(this.file, this.file + '.broken-' + Date.now()); } catch {}
+      console.error('Could not read data file:', err.message);
+    }
+    return this.state;
+  }
+
+  save() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(), 300);
+  }
+
+  flush() {
+    clearTimeout(this.timer);
+    try {
+      fs.mkdirSync(this.dir, { recursive: true });
+      const tmp = this.file + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2));
+      fs.renameSync(tmp, this.file);
+    } catch (err) {
+      console.error('Could not save data file:', err.message);
+    }
+  }
+
+  replace(newState) {
+    this.state = deepMerge(defaultState(), newState);
+    this.save();
+  }
+}
+
+module.exports = { Store, defaultState, DEFAULT_SETTINGS, deepMerge };

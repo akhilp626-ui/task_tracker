@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+  <meta name="theme-color" content="#7c5cff" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/assets/icon.png" />
+  <link rel="apple-touch-icon" href="/assets/icon.png" />
+  <title>Sign in · Task Tracker</title>
+  <link rel="stylesheet" href="/renderer/web/login.css" />
+</head>
+<body>
+  <main class="card">
+    <div class="brand"><div class="logo">✓</div><div><h1>Task Tracker</h1><p id="sub">Sign in to your team's tasks</p></div></div>
+
+    <form id="loginForm" autocomplete="on">
+      <label>User name <input id="username" name="username" autocomplete="username" placeholder="you@company.com" required /></label>
+      <label>Password <input id="password" name="password" type="password" autocomplete="current-password" required /></label>
+      <button type="submit">Sign in</button>
+    </form>
+
+    <form id="changeForm" class="hidden" autocomplete="off">
+      <p class="note">Please choose a new password before you continue.</p>
+      <label>Current password <input id="cur" type="password" autocomplete="current-password" required /></label>
+      <label>New password <input id="new1" type="password" autocomplete="new-password" minlength="8" required /></label>
+      <label>Repeat new password <input id="new2" type="password" autocomplete="new-password" minlength="8" required /></label>
+      <button type="submit">Save password</button>
+    </form>
+
+    <div id="msg" class="msg" role="alert"></div>
+  </main>
+  <script src="/renderer/web/login.js"></script>
+</body>
+</html>

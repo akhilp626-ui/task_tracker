@@ -1,0 +1,12 @@
+{
+  "name": "Task Tracker",
+  "short_name": "Tasks",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f2fb",
+  "theme_color": "#7c5cff",
+  "icons": [
+    { "src": "/assets/icon.png", "sizes": "256x256", "type": "image/png", "purpose": "any" }
+  ]
+}

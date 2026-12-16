@@ -1,0 +1,22 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ui-preview",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/dev-server.js"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "web-server",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "-e",
+        "process.env.DATA_DIR=require('os').tmpdir()+'/tt-web-test';process.env.PORT='8081';process.env.TT_LISTEN='1';require('./server/server.js')"
+      ],
+      "port": 8081
+    }
+  ]
+}

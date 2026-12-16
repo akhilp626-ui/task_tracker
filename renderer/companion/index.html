@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; connect-src 'self' file: blob: data:" />
+  <title>Todo</title>
+  <link rel="stylesheet" href="companion.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "../../node_modules/three/build/three.module.js",
+        "three/addons/": "../../node_modules/three/examples/jsm/",
+        "@pixiv/three-vrm": "../../node_modules/@pixiv/three-vrm/lib/three-vrm.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+
+  <div id="bubble" class="bubble hidden ui">
+    <div class="bubble-name" id="bubbleName">Todo</div>
+    <div class="bubble-text" id="bubbleText"></div>
+    <div class="bubble-btns" id="bubbleBtns"></div>
+    <button class="bubble-x" id="bubbleX" title="Close">✕</button>
+  </div>
+
+  <div id="chat" class="chat hidden ui">
+    <div class="chat-head"><span id="chatTitle">Chat with Todo</span><button id="chatX" title="Close">✕</button></div>
+    <div class="chat-log" id="chatLog"></div>
+    <div class="chat-input"><input id="chatInput" placeholder="Ask me anything…" autocomplete="off" /><button id="chatSend">➤</button></div>
+  </div>
+
+  <div id="menu" class="menu hidden ui"></div>
+  <div id="zzz" class="zzz hidden">z<span>z</span><b>z</b></div>
+  <div id="timerChip" class="timer-chip hidden"></div>
+
+  <script src="../shared/time.js"></script>
+  <script src="../shared/parse.js"></script>
+  <script src="../shared/game.js"></script>
+  <script src="../shared/env.js"></script>
+  <script src="../shared/webclient.js"></script>
+  <script src="../shared/devmock.js"></script>
+  <script type="module" src="companion.js"></script>
+</body>
+</html>
