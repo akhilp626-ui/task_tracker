@@ -554,12 +554,43 @@ app.use('/renderer/companion', express.static(path.join(ROOT, 'renderer/companio
 app.use('/node_modules/three/build', express.static(path.join(ROOT, 'node_modules/three/build')));
 app.use('/node_modules/three/examples/jsm', express.static(path.join(ROOT, 'node_modules/three/examples/jsm')));
 app.use('/node_modules/@pixiv/three-vrm/lib', express.static(path.join(ROOT, 'node_modules/@pixiv/three-vrm/lib')));
-app.get('/healthz', (req, res) => res.json({ ok: true }));
+const STARTED_AT = new Date().toISOString();
+app.get('/healthz', (req, res) => {
+  const local = ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+  res.json(local ? { ok: true, app: 'task-tracker', pid: process.pid, started: STARTED_AT, outdated: serverOutdated() } : { ok: true });
+});
+
+// Windows lets a second program open a port that is already in use without any error, and the first one
+// keeps getting every request. So look first: if something already answers on this port, stop and say so.
+async function portInUse(port) {
+  for (const host of ['127.0.0.1', '[::1]']) {
+    try {
+      const r = await fetch(`http://${host}:${port}/healthz`, { signal: AbortSignal.timeout(1500) });
+      return { yes: true, info: await r.json().catch(() => ({})) };
+    } catch {}
+  }
+  return { yes: false };
+}
 
 if (require.main === module || process.env.TT_LISTEN) {
-  app.listen(PORT, () => {
-    console.log(`Task Tracker server on http://localhost:${PORT}  (data: ${DATA_DIR}, time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone})`);
-  });
+  (async () => {
+    const used = await portInUse(PORT);
+    if (used.yes) {
+      const i = used.info || {};
+      console.error(`\n  ✖ Port ${PORT} is already used by another program${i.pid ? ` (a Task Tracker server, process ${i.pid}, started ${new Date(i.started).toLocaleString()})` : ''}.`);
+      console.error('    Stop it first (Ctrl+C in its window, or close that terminal), then run "npm run server" again.');
+      if (i.pid) console.error(`    To stop it from PowerShell:  Stop-Process -Id ${i.pid}`);
+      console.error(`    Or use another port:  $env:PORT=8090; npm run server\n`);
+      process.exit(1);
+    }
+    const server = app.listen(PORT, () => {
+      console.log(`Task Tracker server on http://localhost:${PORT}  (data: ${DATA_DIR}, time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone})`);
+    });
+    server.on('error', (e) => {
+      console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is already in use. Stop the other server first.` : e.message);
+      process.exit(1);
+    });
+  })();
 }
 
 module.exports = { app, db, reminderTick };
