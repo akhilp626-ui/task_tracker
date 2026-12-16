@@ -70,7 +70,10 @@ function lookGender() {
 }
 // which built-in character: the bear (default) or the anime person
 const lookStyle = () => ((S.settings.companion || {}).character === 'anime' ? 'anime' : 'bear');
-const lookKey = () => lookGender() + '|' + lookStyle();
+const lookKey = () => {
+  const c = S.settings.companion || {};
+  return c.vrmFile ? `custom|${c.vrmFile}|${c.vrmVersion || 0}` : lookGender() + '|' + lookStyle();
+};
 let loadedGender = null;
 async function loadAvatar() {
   const url = await tt.companion.avatarUrl();
@@ -796,13 +799,20 @@ tt.onEvent((ev) => {
 
 tt.onState((s) => {
   S = s;
-  if (loadedGender && lookKey() !== loadedGender && avatar.model && avatar.model.kind === 'default') loadAvatar();
+  if (loadedGender && lookKey() !== loadedGender && avatar.model) {
+    const custom = !!(S.settings.companion || {}).vrmFile;
+    loadAvatar().then(() => custom && say('How do I look? ✨', { gesture: 'wave', mood: 'happy' }));
+  }
   else {
     avatar.setProp(propForLevel());
     syncAppearance();
   }
 });
-tt.companion.onReloadAvatar(() => loadAvatar().then(() => say('How do I look? ✨', { gesture: 'wave', mood: 'happy' })));
+// the desktop app also announces a new avatar; the settings change above has usually loaded it already
+tt.companion.onReloadAvatar(() => {
+  if (lookKey() === loadedGender) return;
+  loadAvatar().then(() => say('How do I look? ✨', { gesture: 'wave', mood: 'happy' }));
+});
 tt.companion.onOpenChat && tt.companion.onOpenChat(openChat);
 
 // ---------------- main loop ----------------

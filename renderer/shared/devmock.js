@@ -113,7 +113,7 @@
     companion: {
       setInteractive: () => {}, dragStart: () => {}, dragEnd: () => {}, hideFor: () => {},
       resizeChat: () => {}, expandChat: () => {},
-      chooseAvatar: async () => false, resetAvatar: async () => false, avatarUrl: async () => null, focusInput: () => {},
+      ...window.TTAvatarStore.bridge((n, p) => window.tt.action(n, p)), focusInput: () => {},
       onAlert: on('alert'), onCursor: on('cursor'), onSay: on('say'), onReloadAvatar: on('reload'), onOpenChat: on('chat'),
     },
     isSelfTest: false,

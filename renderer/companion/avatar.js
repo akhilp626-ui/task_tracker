@@ -1,4 +1,4 @@
-// Todo's 3D body: a built-in anime character, or the user's own VRM model.
+// Todo's 3D body: a built-in character, the user's own VRM model, or any other glTF (.glb) model.
 // Both use the same bone names and pose conventions as VRM "normalized" bones
 // (T-pose at rest, facing +Z), so one animation system drives either.
 import * as THREE from 'three';
@@ -669,9 +669,9 @@ export class Avatar {
     let model = null;
     if (url) {
       try {
-        model = await this.loadVrm(url);
+        model = await this.loadModel(url);
       } catch (err) {
-        console.warn('Could not load VRM avatar, using the default one:', err.message);
+        console.warn('Could not load the 3D avatar, using the built-in one:', err.message);
       }
     }
     if (!model) model = style === 'anime' ? buildDefaultCharacter(gender) : buildBearCharacter(gender);
@@ -683,12 +683,12 @@ export class Avatar {
     return model.kind;
   }
 
-  async loadVrm(url) {
+  async loadModel(url) {
     const loader = new GLTFLoader();
     loader.register((parser) => new VRMLoaderPlugin(parser));
     const gltf = await loader.loadAsync(url);
     const vrm = gltf.userData.vrm;
-    if (!vrm) throw new Error('Not a VRM file');
+    if (!vrm) return this.fromGltf(gltf);
     VRMUtils.removeUnnecessaryVertices(gltf.scene);
     if (VRMUtils.combineSkeletons) VRMUtils.combineSkeletons(gltf.scene);
     VRMUtils.rotateVRM0(vrm);
@@ -700,6 +700,27 @@ export class Avatar {
     }
     if (vrm.lookAt) vrm.lookAt.target = this.lookTarget;
     return { kind: 'vrm', root: vrm.scene, bones, vrm, headTop: 0, headRadius: 0 };
+  }
+
+  // A plain glTF model (no VRM rig): Todo bobs, leans and hops it as a whole,
+  // and plays the model's own animation if it has one (an "idle" one if named so).
+  fromGltf(gltf) {
+    const root = gltf.scene;
+    root.traverse((o) => {
+      o.frustumCulled = false;
+      if (o.isMesh) o.castShadow = false;
+    });
+    let head = null;
+    root.traverse((o) => {
+      if (!head && (o.isBone || o.type === 'Object3D') && /head/i.test(o.name) && !/top|end|_?nub/i.test(o.name)) head = o;
+    });
+    let mixer = null;
+    if (gltf.animations && gltf.animations.length) {
+      mixer = new THREE.AnimationMixer(root);
+      const clip = gltf.animations.find((a) => /idle|stand|breath/i.test(a.name)) || gltf.animations[0];
+      mixer.clipAction(clip).play();
+    }
+    return { kind: 'glb', root, bones: {}, mixer, headNode: head, headTop: 0, headRadius: 0 };
   }
 
   normalize() {
@@ -721,6 +742,25 @@ export class Avatar {
       m.headWorldY = hp.y;
       m.headTop = (top - hp.y) / s; // local to the raw head bone (unscaled)
       m.headRadius = ((top - hp.y) * 0.55) / s;
+      m.headBone = head;
+    } else if (m.kind === 'glb') {
+      // the head bone if the model has one, otherwise a marker near the top of the model
+      let head = m.headNode;
+      if (!head) {
+        head = new THREE.Object3D();
+        head.position.y = (TARGET_HEIGHT * 0.86 - m.root.position.y) / s;
+        m.root.add(head);
+        m.root.updateMatrixWorld(true);
+      }
+      const hp = new THREE.Vector3();
+      const ws = new THREE.Vector3();
+      head.getWorldPosition(hp);
+      head.getWorldScale(ws);
+      const k = ws.y || s;
+      const top = Math.max(TARGET_HEIGHT, hp.y + 0.12);
+      m.headWorldY = hp.y;
+      m.headTop = (top - hp.y) / k;
+      m.headRadius = (Math.max(0.12, top - hp.y) * 0.55) / k;
       m.headBone = head;
     } else {
       m.headBone = m.bones.head;
@@ -748,15 +788,16 @@ export class Avatar {
     const m = this.model;
     const r = m.headRadius;
     const p = buildProp(id, r);
-    p.position.y = m.kind === 'vrm' ? m.headTop - r * 0.3 : m.headTop - r * 0.05;
-    if (id === 'headphones') p.position.y = m.kind === 'vrm' ? m.headTop * 0.62 : 0.5;
+    const custom = m.kind !== 'default';
+    p.position.y = custom ? m.headTop - r * 0.3 : m.headTop - r * 0.05;
+    if (id === 'headphones') p.position.y = custom ? m.headTop * 0.62 : 0.5;
     m.headBone.add(p);
     this.prop = p;
   }
 
   showClipboard(v) {
     const m = this.model;
-    if (!m) return;
+    if (!m || m.kind === 'glb') return; // no hands to hold it
     if (!this.clipboard) {
       this.clipboard = buildProp('clipboard', 1);
       const hand = m.kind === 'vrm' ? m.vrm.humanoid.getRawBoneNode('leftHand') : m.bones.leftHand;
@@ -772,7 +813,8 @@ export class Avatar {
   dispose() {
     if (this.model) {
       this.holder.remove(this.model.root);
-      if (this.model.vrm) VRMUtils.deepDispose(this.model.root);
+      if (this.model.vrm || this.model.kind === 'glb') VRMUtils.deepDispose(this.model.root);
+      if (this.model.mixer) this.model.mixer.stopAllAction();
     }
     if (this.collider) this.holder.remove(this.collider);
     if (this.desk) this.holder.remove(this.desk);
@@ -811,6 +853,7 @@ export class Avatar {
       }
       return;
     }
+    if (!m.face) return; // a plain model has no face to animate
     // built-in face
     const f = m.face;
     const blink = Math.min(1, (e.blink || 0) + (e.relaxed || 0) * 0.45);
@@ -855,6 +898,7 @@ export class Avatar {
 
   update(dt) {
     if (this.model && this.model.vrm) this.model.vrm.update(dt);
+    if (this.model && this.model.mixer) this.model.mixer.update(dt);
     if (this.model && this.model.bones.ahoge) {
       this.model.bones.ahoge.rotation.x = Math.sin(performance.now() / 300) * 0.08;
     }

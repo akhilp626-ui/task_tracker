@@ -801,14 +801,14 @@ function registerIpc() {
   });
   ipcMain.handle('companion:choose-avatar', async () => {
     const { filePaths } = await dialog.showOpenDialog({
-      title: 'Choose your VRM avatar',
-      filters: [{ name: 'VRM avatar', extensions: ['vrm'] }],
+      title: 'Choose your 3D avatar',
+      filters: [{ name: '3D avatar (.vrm, .glb)', extensions: ['vrm', 'glb'] }],
       properties: ['openFile'],
     });
     if (!filePaths || !filePaths[0]) return false;
     const target = path.join(app.getPath('userData'), 'avatar.vrm');
     fs.copyFileSync(filePaths[0], target);
-    runAction('setSettings', { companion: { vrmFile: 'avatar.vrm', vrmVersion: Date.now() } });
+    runAction('setSettings', { companion: { vrmFile: 'avatar.vrm', vrmName: path.basename(filePaths[0]), vrmVersion: Date.now() } });
     companionWin && companionWin.webContents.send('companion:reload-avatar');
     return true;
   });

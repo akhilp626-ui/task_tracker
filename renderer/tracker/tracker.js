@@ -1193,8 +1193,8 @@ function viewSettings() {
       ${inp('companion.name', 'Name', 'text')}
       ${sel('companion.personality', 'Personality', [['cheerful', 'Cheerful 😊'], ['calm', 'Calm 😌'], ['sassy', 'Sassy 😏']])}
       ${sel('companion.size', 'Size', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']])}
-      <div class="field desktop-only"><label>Avatar<small>${s.companion.vrmFile ? 'Custom VRM avatar loaded' : 'Uses the built-in character above. Or make your own in VRoid Studio (free) and load the .vrm file.'}</small></label>
-        <div class="row"><button class="btn small" data-act="choose-avatar">Load .vrm…</button>${s.companion.vrmFile ? '<button class="btn ghost small" data-act="reset-avatar">Reset</button>' : ''}</div></div>
+      <div class="field stack"><label>3D avatar<small>${s.companion.vrmFile ? `Using your avatar: ${esc(s.companion.vrmName || s.companion.vrmFile)}${tt.web ? ' (saved in this browser)' : ''}` : 'Uses the built-in character above. Or upload your own 3D avatar: a .vrm file (VRoid Studio, free; Todo moves and talks) or a .glb model.'}</small></label>
+        <div class="row"><button class="btn small" data-act="choose-avatar">${s.companion.vrmFile ? 'Change…' : 'Upload .vrm / .glb…'}</button>${s.companion.vrmFile ? '<button class="btn ghost small" data-act="reset-avatar">Use built-in</button>' : ''}</div></div>
       ${sw('companion.mute', 'Mute voice', 'Speech bubbles only')}
       <div class="field"><label>Voice</label><select data-set="companion.voice" id="voiceSel" style="max-width:220px"><option value="">Default voice</option></select></div>
       ${inp('companion.rate', 'Speaking speed', 'range', '', 'min="0.6" max="1.6" step="0.05"')}
@@ -1894,8 +1894,14 @@ async function onContentClick(e) {
     case 'ts-this': ui.tsWeek = 0; return render();
     case 'test-notify': return tt.testNotification();
     case 'test-voice': return tt.emit({ type: 'say', text: `Hi! I'm ${S.settings.companion.name}. I'll keep you on track today!`, gesture: 'wave', mood: 'happy' });
-    case 'choose-avatar': return tt.companion.chooseAvatar();
-    case 'reset-avatar': return tt.companion.resetAvatar();
+    case 'choose-avatar':
+      try {
+        if (await tt.companion.chooseAvatar()) toast('🧑 New avatar loaded');
+      } catch (e) {
+        toast('⚠️ ' + e.message);
+      }
+      return;
+    case 'reset-avatar': await tt.companion.resetAvatar(); return toast('Back to the built-in character');
     case 'save-key': {
       const v = $('#apiKey').value.trim();
       if (!v) return toast('⚠️ Paste your API key first');
