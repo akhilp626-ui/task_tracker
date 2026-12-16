@@ -83,7 +83,7 @@ To use your own domain on Cloudflare without a hosting provider, run the server 
 
 Any other Docker host works the same way (`docker build -t task-tracker .` then `docker run -p 8080:8080 -v tt-data:/data -e TZ=Asia/Kolkata task-tracker`). Back up the `/data` folder.
 
-Todo's built-in looks: Bear, Anime, Office and Casual, plus five free 3D avatars (Teddy, Polybot, Astronaut, Olivia, Penguin) from **100 Avatars** by Polygonal Mind, CC0 (see `assets/avatars/CREDITS.md`). You can also upload your own `.vrm` or `.glb` in Settings → 3D avatar.
+Todo's built-in looks: Bear and Anime, plus eleven cartoon people, each as a man or a woman: Office, Casual, Hoodie, Sunny, Support, Executive, Consultant, Developer, Designer, Creative and Lawyer. Pick one in Settings → "Todo is a", and "Todo looks" picks man or woman. You can also upload your own `.vrm` or `.glb` in Settings → 3D avatar.
 
 ## Windows app
 
