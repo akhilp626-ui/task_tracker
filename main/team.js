@@ -207,7 +207,7 @@ class TeamClient {
 
   // team features (kudos, focus room, challenges, stand-ups, mood, calendar)
   async api(method, p, body) {
-    if (!/^\/api\/(kudos|focus|challenges(\/[\w-]+)?|standups|mood-trend|calendar)(\?[\w=&%.:-]*)?$/.test(p) || !['GET', 'POST', 'DELETE'].includes(method)) throw new Error('Bad request.');
+    if (!/^\/api\/(kudos|focus|challenges(\/[\w-]+)?|standups|mood-trend|calendar|mail(\/(connect|disconnect|suggestions))?)(\?[\w=&%.:-]*)?$/.test(p) || !['GET', 'POST', 'DELETE'].includes(method)) throw new Error('Bad request.');
     const { data } = await this.request(method, p, body);
     return data;
   }

@@ -11,6 +11,19 @@ services:
         sync: false          # your team's time zone for reminders, e.g. Asia/Kolkata
       - key: COOKIE_SECURE
         value: "true"
+      # optional: let people connect their mailbox for task suggestions (README: Connect your mailbox)
+      - key: MS_CLIENT_ID
+        sync: false
+      - key: MS_TENANT
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: PUBLIC_URL
+        sync: false
+      - key: MAIL_KEY
+        generateValue: true
     disk:
       name: data
       mountPath: /data

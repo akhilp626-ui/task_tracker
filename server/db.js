@@ -216,6 +216,7 @@ class DB {
       }
       this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
       this.db.prepare('DELETE FROM userdata WHERE user_id = ?').run(id);
+      try { this.db.prepare('DELETE FROM mail_accounts WHERE user_id = ?').run(id); } catch {} // their mailbox sign-in
       this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
     });
     return u.name;

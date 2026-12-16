@@ -43,6 +43,7 @@ const DEFAULT_SETTINGS = {
   },
   // a private calendar link (Outlook "Publish calendar" or Google "Secret address in iCal format")
   calendar: { icsUrl: '' },
+  mail: { autoCheck: true, days: 3, msClientId: '', msTenant: 'organizations', googleClientId: '' }, // client IDs: Windows app on its own only
   moodCheckin: true,
   standupCard: true,
   ai: { apiKeyEnc: '', model: 'claude-opus-5-5' },

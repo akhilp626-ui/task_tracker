@@ -89,7 +89,7 @@
     onState: on('state'), onEvent: on('event'), onNavigate: on('navigate'),
     openTracker: () => {}, openUrl: (u) => window.open(u), copy: (t) => navigator.clipboard && navigator.clipboard.writeText(t),
     testNotification: () => emit('alert', { title: '🔔 Test', say: 'Hi! This is what my reminders look like.', mood: 'happy', gesture: 'wave', buttons: [] }),
-    api: async (m, p) => { if (p.startsWith('/api/calendar')) return { connected: false, events: [], suggestions: [] }; throw new Error('This needs the team server.'); },
+    api: async (m, p) => { if (p.startsWith('/api/calendar')) return { connected: false, events: [], suggestions: [] }; if (p === '/api/mail') return { configured: {}, connected: null, pending: null, local: true }; throw new Error('This needs the team server.'); },
     exportData: async () => false, importData: async () => false, quickAddClose: () => {},
     emit: (e) => emit('event', e), alertAction: async (a) => { if (a.type === 'timesheet-done') run('markTimesheet', { kind: a.kind }); },
     aiChat: async () => { throw new Error('AI chat works in the desktop app.'); }, aiSetKey: async () => false,

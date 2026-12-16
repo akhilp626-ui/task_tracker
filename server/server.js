@@ -314,6 +314,10 @@ api.get('/export', (req, res) => {
 // ---------------- team features: kudos, focus room, challenges, stand-ups, mood, calendar ----------------
 const social = require('./social.js').install(api, { db, usersById, manages, canSee, can, notifyUser, broadcastAll: (t) => broadcastAll(t), broadcastChange: (id) => broadcastChange(id) });
 
+// ---------------- mailbox (read-only) for task suggestions ----------------
+const mailRoutes = require('./mailroutes.js').install(app, api, { db, dataDir: DATA_DIR, notifyUser });
+let mailChecking = false;
+
 // ---------------- manager dashboard ----------------
 const T = require('../renderer/shared/time.js');
 
@@ -509,6 +513,10 @@ function reminderTick() {
   }
   db.pruneSessions();
   social.checkChallenges();
+  if (!mailChecking) {
+    mailChecking = true;
+    mailRoutes.checkAll().finally(() => { mailChecking = false; });
+  }
 }
 setInterval(reminderTick, 30000);
 

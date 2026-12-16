@@ -3,7 +3,7 @@
    Loaded just before tracker.js; uses its helpers (S, ui, act, esc, toast, render, ...) only once the app runs. */
 const I = window.TTInsights;
 const MOODS = [[1, '😫', 'Rough'], [2, '😕', 'Meh'], [3, '😐', 'Okay'], [4, '🙂', 'Good'], [5, '😄', 'Great']];
-const fun = { focusRoom: [], challenges: null, cal: null, calKey: '', mail: [], loading: {} };
+const fun = { focusRoom: [], challenges: null, cal: null, calKey: '', mail: [], loading: {}, mailbox: null, inbox: null };
 const teamMode = () => !!(S && S.web && tt.api);
 const isWorkday = (d = new Date()) => (S.settings.timesheet.dailyDays || [1, 2, 3, 4, 5]).includes(d.getDay());
 
@@ -29,6 +29,36 @@ function loadCalendar(from, to, force) {
   fun.calAt = Date.now();
   funLoad('cal', async () => { fun.cal = await tt.api('GET', `/api/calendar?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`); });
 }
+// ---------- mailbox ----------
+const loadMailbox = () => tt.api && funLoad('mailbox', async () => {
+  fun.mailboxAt = Date.now();
+  try { fun.mailbox = await tt.api('GET', '/api/mail'); } catch (e) { fun.mailbox = { configured: {}, unavailable: e.message }; }
+});
+function loadInbox(force) {
+  if (!tt.api || !fun.mailbox || !fun.mailbox.connected) return;
+  if (!force && fun.inboxAt && Date.now() - fun.inboxAt < 10 * 60000) return;
+  fun.inboxAt = Date.now();
+  funLoad('inbox', async () => {
+    try { fun.inbox = await tt.api('GET', '/api/mail/suggestions'); } catch (e) { fun.inbox = { error: e.message, suggestions: [] }; loadMailbox(); }
+  });
+}
+let mailPoll = null;
+function pollMailSignIn() {
+  clearInterval(mailPoll);
+  mailPoll = setInterval(async () => {
+    try {
+      fun.mailbox = await tt.api('GET', '/api/mail');
+      const p = fun.mailbox.pending;
+      if (fun.mailbox.connected || !p || p.state !== 'pending') {
+        clearInterval(mailPoll);
+        if (fun.mailbox.connected) { toast(`📬 Mailbox connected: ${fun.mailbox.connected.email}`); tt.emit({ type: 'say', text: "Your mailbox is connected! I'll look for requests in new emails and suggest them as tasks. I never add anything without you.", mood: 'happy', gesture: 'thumbs' }); loadInbox(true); }
+        else if (p && p.state === 'error') toast('⚠️ ' + p.error);
+      }
+      if (ui.view === 'suggest') render();
+    } catch { clearInterval(mailPoll); }
+  }, 3000);
+}
+
 // refresh the live team bits every minute while the app is open
 setInterval(() => {
   if (typeof S === 'undefined' || !S || document.hidden) return;
@@ -62,7 +92,9 @@ function funTodayTop() {
     if (active.length) html += `<div class="challenge-list">${active.slice(0, 3).map(challengeCard).join('')}</div>`;
   }
   // 4. suggestions teaser
-  const tips = I.suggestions(S).length + ((fun.cal && fun.cal.suggestions) || []).length;
+  if (!fun.mailboxAt && tt.api) loadMailbox();
+  else if (fun.mailbox && fun.mailbox.connected) loadInbox();
+  const tips = I.suggestions(S).length + ((fun.cal && fun.cal.suggestions) || []).length + ((fun.inbox && fun.inbox.suggestions) || []).length;
   if (tips) html += `<button class="tip-teaser" data-act="fun-open-suggest">💡 ${tips} suggestion${tips === 1 ? '' : 's'} for you <span>See them →</span></button>`;
   if (S.settings.calendar && S.settings.calendar.icsUrl && !fun.cal) loadCalendar(T.startOfWeek(new Date()), T.addDays(T.startOfWeek(new Date()), 14));
   return html;
@@ -132,7 +164,7 @@ function viewSuggest() {
   const calSugs = (fun.cal && fun.cal.suggestions) || [];
   const sugRow = (s, i, src) => `<div class="sug-row" data-src="${src}" data-i="${i}">
       <div class="sug-main"><b>${esc(s.title)}</b><div class="muted small">${s.due ? '📅 ' + esc(T.fmtDue(s.due)) + ' · ' : ''}${s.priority === 'high' ? '🔴 High · ' : ''}${s.ticket && s.ticket.number ? '🎫 ' + esc(s.ticket.number) + ' · ' : ''}${esc(s.why || '')}</div></div>
-      <button class="btn small" data-act="fun-sug-add">➕ Add</button><button class="mini" data-act="fun-sug-ignore" title="Ignore">✕</button></div>`;
+      ${s.link ? '<button class="mini" data-act="fun-sug-open" title="Open the email">✉️ ↗</button>' : ''}<button class="btn small" data-act="fun-sug-add">➕ Add</button><button class="mini" data-act="fun-sug-ignore" title="Ignore">✕</button></div>`;
   return `<div class="suggest-page">
     <div class="panel"><h3>💡 Smart suggestions <small class="muted">from how you plan and finish your work</small></h3>
       ${tips.length ? tips.map((t) => `<div class="sug-row"><div class="sug-ico">${t.icon}</div><div class="sug-main">${esc(t.text)}</div>${t.apply ? `<button class="btn small" data-act="fun-tip-apply" data-id="${esc(t.id)}">${esc(t.applyLabel || 'Apply')}</button>` : ''}<button class="mini" data-act="fun-tip-dismiss" data-id="${esc(t.id)}" title="Dismiss">✕</button></div>`).join('')
@@ -147,6 +179,8 @@ function viewSuggest() {
         : `${calSugs.length ? calSugs.map((s, i) => sugRow(s, i, 'cal')).join('') : '<div class="muted">No new tasks from your next two weeks of meetings.</div>'}
           <div class="row" style="margin-top:8px"><span class="muted small" style="flex:1">${fun.cal.events.length} calendar item${fun.cal.events.length === 1 ? '' : 's'} in the next two weeks.</span><button class="btn ghost small" data-act="fun-cal-refresh">↻ Refresh</button><button class="btn ghost small" data-act="fun-cal-remove">Disconnect</button></div>`}
     </div>
+
+    ${inboxPanel(sugRow)}
 
     <div class="panel"><h3>📨 From an email</h3>
       <div class="muted small" style="margin-bottom:8px">Paste an email (subject and body). Todo picks out what you're asked to do, with dates, ticket numbers and urgency. The email is read on this device only and is not saved.</div>
@@ -303,15 +337,51 @@ async function funAct(el) {
         fun.mailText = '';
         return render();
       }
+      case 'fun-sug-open': {
+        const row = el.closest('.sug-row');
+        const s = ((fun.inbox && fun.inbox.suggestions) || [])[Number(row.dataset.i)];
+        if (s && /^https:\/\//.test(s.link)) tt.openUrl(s.link);
+        return;
+      }
+      case 'fun-mbx-connect': {
+        const r = await tt.api('POST', '/api/mail/connect', { provider: el.dataset.v });
+        fun.mailbox = { ...(fun.mailbox || {}), pending: r };
+        if (r.provider === 'google') tt.openUrl(r.url);
+        pollMailSignIn();
+        return render();
+      }
+      case 'fun-mbx-code': {
+        const p = fun.mailbox && fun.mailbox.pending;
+        if (!p) return;
+        tt.copy(p.userCode);
+        tt.openUrl(p.url);
+        return toast('📋 Code copied. Paste it on the Microsoft page that just opened.');
+      }
+      case 'fun-mbx-cancel': clearInterval(mailPoll); fun.mailbox.pending = null; return render();
+      case 'fun-mbx-check': loadInbox(true); return render();
+      case 'fun-mbx-disconnect': {
+        await tt.api('POST', '/api/mail/disconnect', {});
+        fun.inbox = null;
+        fun.mailbox = null;
+        toast('📭 Mailbox disconnected');
+        await loadMailbox();
+        return;
+      }
+      case 'fun-mbx-secret': {
+        await tt.api('POST', '/api/mail/secret', { secret: $('#gSecret').value });
+        $('#gSecret').value = '';
+        toast('🔒 Saved, encrypted on this PC');
+        return loadMailbox();
+      }
       case 'fun-sug-add':
       case 'fun-sug-ignore': {
         const row = el.closest('.sug-row');
-        const list = row.dataset.src === 'mail' ? fun.mail : (fun.cal && fun.cal.suggestions) || [];
+        const list = row.dataset.src === 'mail' ? fun.mail : row.dataset.src === 'inbox' ? (fun.inbox && fun.inbox.suggestions) || [] : (fun.cal && fun.cal.suggestions) || [];
         const s = list[Number(row.dataset.i)];
         if (!s) return;
         if (a === 'fun-sug-add') { await addSuggestion(s); toast('➕ Added: ' + s.title); }
         list.splice(Number(row.dataset.i), 1);
-        if (row.dataset.src === 'cal') await act('dismissTip', { id: s.key });
+        if (row.dataset.src === 'cal' || row.dataset.src === 'inbox') await act('dismissTip', { id: s.key });
         if ($('#mailText')) fun.mailText = $('#mailText').value;
         return render();
       }
@@ -322,7 +392,54 @@ async function funAct(el) {
   }
 }
 function addSuggestion(s) {
-  return act('addTask', { title: s.title, due: s.due || null, priority: s.priority || 'medium', tags: [], ticket: s.ticket || null, notes: s.why ? `From ${s.source === 'email' ? 'an email' : 'your calendar'}: ${s.why}` : '' });
+  const notes = s.why ? `From ${s.source === 'email' ? (s.subject ? `the email "${s.subject}"` : 'an email') : 'your calendar'}: ${s.why}${s.link ? '\n' + s.link : ''}` : '';
+  return act('addTask', { title: s.title, due: s.due || null, priority: s.priority || 'medium', tags: [], ticket: s.ticket || null, notes });
+}
+
+// ---------------- Suggestions: from your inbox ----------------
+function inboxPanel(sugRow) {
+  if (!tt.api) return '';
+  if (!fun.mailboxAt) { loadMailbox(); return '<div class="panel"><h3>📬 From your inbox</h3><div class="muted">Checking…</div></div>'; }
+  const m = fun.mailbox || { configured: {} };
+  const head = '<h3>📬 From your inbox <small class="muted">read-only: Todo only reads, never sends, moves or deletes mail</small></h3>';
+  const p = m.pending;
+  if (m.connected) {
+    loadInbox();
+    const box = fun.inbox;
+    const list = (box && box.suggestions) || [];
+    return `<div class="panel">${head}
+      <div class="row" style="margin-bottom:8px;align-items:center"><span class="chip">${m.connected.provider === 'google' ? 'Gmail' : 'Outlook'} · ${esc(m.connected.email)}</span><span class="muted small" style="flex:1">${box && !box.error ? `Looked at ${box.scanned} email${box.scanned === 1 ? '' : 's'} from the last ${box.days} days.` : ''}</span>
+        <button class="btn ghost small" data-act="fun-mbx-check">↻ Check now</button><button class="btn ghost small" data-act="fun-mbx-disconnect">Disconnect</button></div>
+      ${!box ? '<div class="muted">Reading your inbox…</div>' : box.error ? `<div class="od">⚠️ ${esc(box.error)}</div>` : list.length ? list.map((s, i) => sugRow(s, i, 'inbox')).join('') : '<div class="muted">No requests found in your recent email. 🎉</div>'}
+      <div style="margin-top:10px">${sw('mail.autoCheck', 'Tell me about new requests', 'Checks every 30 minutes, not in quiet hours')}${sel('mail.days', 'Look back', [['1', '1 day'], ['3', '3 days'], ['7', '1 week'], ['14', '2 weeks']])}</div></div>`;
+  }
+  if (p && p.state === 'pending' && p.provider === 'microsoft') {
+    return `<div class="panel">${head}<div class="mbx-code"><div>To connect Outlook, open the Microsoft page and enter this code:</div>
+      <div class="code">${esc(p.userCode)}</div>
+      <div class="row" style="justify-content:center"><button class="btn small" data-act="fun-mbx-code">📋 Copy code and open Microsoft sign-in</button><button class="btn ghost small" data-act="fun-mbx-cancel">Cancel</button></div>
+      <div class="muted small">Waiting for you to sign in… This page updates by itself.</div></div></div>`;
+  }
+  if (p && p.state === 'pending' && p.provider === 'google') {
+    return `<div class="panel">${head}<div class="mbx-code"><div>Finish signing in to Google in the browser tab that opened.</div>
+      <div class="row" style="justify-content:center"><a class="btn small" href="${esc(p.url)}" target="_blank" rel="noopener">Open Google sign-in again</a><button class="btn ghost small" data-act="fun-mbx-cancel">Cancel</button></div>
+      <div class="muted small">Waiting… This page updates by itself.</div></div></div>`;
+  }
+  const c = m.configured || {};
+  const err = p && p.state === 'error' ? `<div class="od" style="margin-bottom:8px">⚠️ ${esc(p.error)}</div>` : '';
+  const buttons = `${c.microsoft ? '<button class="btn small" data-act="fun-mbx-connect" data-v="microsoft">Connect Outlook / Microsoft 365</button>' : ''}${c.google ? '<button class="btn small" data-act="fun-mbx-connect" data-v="google">Connect Gmail</button>' : ''}`;
+  const intro = '<div class="muted small" style="margin-bottom:10px">Connect your mailbox and Todo finds requests in new email ("Can you send the report by Friday?") and suggests them as tasks, with dates, ticket numbers and urgency. Nothing is added until you press Add. Email text is read only to find requests and is never saved.</div>';
+  if (m.local) {
+    // Windows app on its own: the user registers the app once (README: "Connect your mailbox")
+    return `<div class="panel">${head}${intro}${err}${buttons ? `<div class="row" style="margin-bottom:12px">${buttons}</div>` : ''}
+      <details ${buttons ? '' : 'open'}><summary>Set up (one time)</summary>
+        <div class="muted small" style="margin:8px 0">Microsoft and Google only let registered apps read mail, so register Task Tracker once in your own account. The README section <b>Connect your mailbox</b> walks you through it in about 5 minutes.</div>
+        ${inp('mail.msClientId', 'Microsoft app (client) ID', 'text', 'From Azure portal → App registrations', 'placeholder="00000000-0000-…"')}
+        ${inp('mail.msTenant', 'Microsoft tenant', 'text', 'organizations (work/school), common (also personal), or your tenant ID')}
+        ${inp('mail.googleClientId', 'Google OAuth client ID', 'text', 'Google Cloud → Credentials → Desktop app', 'placeholder="…apps.googleusercontent.com"')}
+        <div class="field"><label>Google client secret<small>${m.hasGoogleSecret ? '✅ Saved (encrypted on this PC)' : 'Not set'}</small></label><div class="row"><input id="gSecret" class="input" type="password" autocomplete="off" style="width:180px"/><button class="btn small" data-act="fun-mbx-secret">Save</button></div></div>
+      </details></div>`;
+  }
+  return `<div class="panel">${head}${intro}${err}${buttons ? `<div class="row">${buttons}</div>` : `<div class="muted">Your administrator hasn't turned on mailbox connections on this server yet (see <b>Connect your mailbox</b> in the README).</div>`}</div>`;
 }
 
 // ---------------- events from the server and Todo ----------------

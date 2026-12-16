@@ -124,6 +124,48 @@ Link any task to a client's ticket: number, system, status, link and description
   - *Smart tips* from your habits, e.g. "You always move *Check Payex* from Monday to Tuesday. Make it Tuesday?" with one-tap Apply.
   - *From your calendar*: paste your calendar's private ICS link (Outlook: Settings → Calendar → Shared calendars → Publish; Google: Settings → your calendar → Secret address in iCal format). Meetings appear in the Week planner, and Todo suggests tasks such as "Prepare for steering committee" or "Submit GST return". Nothing is added until you press Add. Only `https`/`webcal` links to public addresses are read.
   - *From an email*: paste an email and Todo picks out what you're asked to do, with dates, ticket numbers and urgency. It is read on your device only and never saved or sent anywhere.
+  - *From your inbox*: connect Outlook / Microsoft 365 or Gmail (see below) and Todo looks at your recent inbox for requests, and tells you about new ones every 30 minutes (not in quiet hours).
 - Switch the mood check-in, stand-up card and calendar link on or off in **Settings → Daily extras**.
+
+## Connect your mailbox
+
+Todo can read your recent inbox and suggest tasks from requests like *"Could you check the refunds for INC0012345 by tomorrow 11am? It's urgent."* (a high-priority task, due tomorrow 11 AM, linked to the ticket).
+
+- **Read only.** Todo asks only for permission to read mail (`Mail.Read` / `gmail.readonly`). It never sends, moves, marks or deletes anything.
+- **Suggestions only.** Nothing becomes a task until you press **Add**. Ignored suggestions stay hidden.
+- **Private.** Email text is read in memory to find requests and is never saved. Newsletters, promotions, "no-reply" senders and Outlook's *Other* inbox are skipped. Only the sign-in is kept, encrypted (on Windows with Windows' own protection; on the team server with the server's key), and it never reaches the browser. **Disconnect** removes it (for Gmail it also cancels the access at Google).
+
+Microsoft and Google only let registered apps read mail, so you register Task Tracker once (about 5 minutes; free).
+
+### Outlook / Microsoft 365
+
+1. Open the [Azure portal](https://portal.azure.com) → **Microsoft Entra ID** → **App registrations** → **New registration**. Name: *Task Tracker*. Who can use it: *Accounts in this organizational directory only* (or include personal Microsoft accounts if you want Outlook.com too). Leave *Redirect URI* empty. Register.
+2. In the new app: **Authentication** → *Advanced settings* → **Allow public client flows: Yes** → Save. (Todo signs in with a short code, so no password or secret is needed.)
+3. **API permissions** → *Add a permission* → *Microsoft Graph* → *Delegated* → tick **Mail.Read** and **offline_access** (User.Read is already there). If your company requires it, ask your IT admin to press **Grant admin consent**.
+4. Copy the **Application (client) ID** and the **Directory (tenant) ID** from *Overview*.
+
+### Gmail
+
+1. In [Google Cloud console](https://console.cloud.google.com) create a project, then **APIs & Services → Library → Gmail API → Enable**.
+2. **OAuth consent screen**: External, app name *Task Tracker*, your email; add the scope `.../auth/gmail.readonly`; under **Test users** add the Gmail addresses that will connect. (While the app is in *Testing*, Google asks you to connect again every 7 days. Publishing it for everyone requires Google's review, because reading mail is a restricted permission.)
+3. **Credentials → Create credentials → OAuth client ID**:
+   - for the **Windows app**: type *Desktop app*;
+   - for the **team server**: type *Web application*, with the authorised redirect URI `https://YOUR-SERVER/mail/google/callback`.
+   Copy the client ID and client secret.
+
+### Turn it on
+
+- **Windows app on its own**: 💡 Suggestions → *From your inbox* → *Set up (one time)*: paste the Microsoft client ID and tenant ID, and/or the Google client ID and secret (the secret is stored encrypted). Then press **Connect Outlook / Microsoft 365** (copy the code shown, paste it on the Microsoft page, sign in) or **Connect Gmail** (sign in in the browser tab that opens).
+- **Team server** (web, phone, and the Windows app signed in to the server): the administrator sets these environment variables and restarts the server; then each person connects their own mailbox from 💡 Suggestions.
+
+| Variable | Value |
+|---|---|
+| `MS_CLIENT_ID` | Microsoft Application (client) ID |
+| `MS_TENANT` | Directory (tenant) ID, or `organizations` (any work/school account), or `common` (also personal) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | from the *Web application* OAuth client |
+| `PUBLIC_URL` | the server's address as people open it, e.g. `https://tasks.example.com` (used for the Gmail redirect) |
+| `MAIL_KEY` | optional: a long random text used to encrypt mailbox sign-ins. If not set, a key file `mail.key` is created in the data folder; keep it with your backups, or everyone has to connect again. |
+
+Check how often and how far back Todo looks under *From your inbox* (**Tell me about new requests**, **Look back** 1 day to 2 weeks).
 
 Your data is saved in `%APPDATA%\Task Tracker\tasks.json`. Use **Settings → Backup** to export it.

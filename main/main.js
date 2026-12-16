@@ -14,6 +14,7 @@ const { Scheduler } = require('./scheduler.js');
 const { TeamClient } = require('./team.js');
 const ai = require('./ai.js');
 const T = require('../renderer/shared/time.js');
+const { createMailbox } = require('./mail.js');
 const P = require('../renderer/shared/parse.js');
 
 const SELFTEST = process.argv.includes('--selftest');
@@ -167,6 +168,87 @@ function notify(alert) {
   }
   broadcastState();
   broadcast('event', { type: 'alert', alert });
+}
+
+// ---------- mailbox on this PC (when not using a team server) ----------
+// Sign-in token and the Gmail client secret live in mail.json, encrypted with Windows' own protection.
+const mailFile = () => path.join(app.getPath('userData'), 'mail.json');
+function mailVault() {
+  try { return JSON.parse(fs.readFileSync(mailFile(), 'utf8')); } catch { return {}; }
+}
+function mailVaultSave(v) {
+  fs.writeFileSync(mailFile(), JSON.stringify(v), { mode: 0o600 });
+}
+const sealLocal = (obj) => 'enc:' + safeStorage.encryptString(JSON.stringify(obj)).toString('base64');
+const openLocal = (s) => { try { return s && s.startsWith('enc:') ? JSON.parse(safeStorage.decryptString(Buffer.from(s.slice(4), 'base64'))) : null; } catch { return null; } };
+let localBox = null;
+function localMailbox() {
+  if (!localBox) {
+    localBox = createMailbox({
+      openLoopback: true,
+      config: () => {
+        const m = store.state.settings.mail || {};
+        const secret = openLocal(mailVault().googleSecret);
+        return {
+          microsoft: m.msClientId ? { clientId: m.msClientId, tenant: m.msTenant || 'organizations' } : null,
+          google: m.googleClientId && secret ? { clientId: m.googleClientId, clientSecret: secret.v } : null,
+        };
+      },
+      store: {
+        load: () => openLocal(mailVault().account),
+        save: (a) => { const v = mailVault(); if (a) v.account = sealLocal(a); else delete v.account; mailVaultSave(v); },
+      },
+    });
+  }
+  return localBox;
+}
+const mailOpts = () => ({
+  existingTitles: store.state.tasks.map((t) => t.title),
+  dismissed: store.state.meta.dismissedTips || [],
+  days: Math.min(14, Math.max(1, Number((store.state.settings.mail || {}).days) || 3)),
+});
+async function localMail(method, p, body) {
+  const box = localMailbox();
+  const route = p.split('?')[0];
+  if (method === 'GET' && route === '/api/mail') return { ...box.status(), local: true, hasGoogleSecret: !!mailVault().googleSecret };
+  if (method === 'GET' && route === '/api/mail/suggestions') return box.suggestions(mailOpts());
+  if (method === 'POST' && route === '/api/mail/disconnect') return box.disconnect();
+  if (method === 'POST' && route === '/api/mail/connect') {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows can't protect the sign-in on this PC, so the mailbox can't be connected.");
+    const r = await box.connect(String((body || {}).provider || ''));
+    delete r.stateToken;
+    return r;
+  }
+  if (method === 'POST' && route === '/api/mail/secret') {
+    const v = mailVault();
+    const secret = String((body || {}).secret || '').trim();
+    if (secret) {
+      if (!safeStorage.isEncryptionAvailable()) throw new Error("Windows can't protect the secret on this PC.");
+      v.googleSecret = sealLocal({ v: secret });
+    } else delete v.googleSecret;
+    mailVaultSave(v);
+    return { ok: true };
+  }
+  throw new Error('Bad request.');
+}
+// look for new requests in the inbox every 30 minutes
+let mailTimer = null;
+function startMailCheck() {
+  clearInterval(mailTimer);
+  mailTimer = setInterval(async () => {
+    const s = store.state.settings;
+    if (teamMode() || !mailVault().account || (s.mail || {}).autoCheck === false || s.dnd || T.inQuietHours(s, new Date())) return;
+    try {
+      const fresh = await localMailbox().newSuggestions(mailOpts());
+      if (fresh.length) {
+        notify({
+          kind: 'mail', title: `📨 ${fresh.length} possible task${fresh.length === 1 ? '' : 's'} in your email`, body: fresh.slice(0, 2).map((x) => x.title).join(' · '),
+          say: fresh.length === 1 ? `Someone asked you to "${fresh[0].title}". Want me to add it as a task?` : `I found ${fresh.length} requests in your email. Take a look in Suggestions?`,
+          mood: 'curious', gesture: 'point', buttons: [{ label: '💡 Review', action: { type: 'open-view', view: 'suggest' } }],
+        });
+      }
+    } catch {}
+  }, 30 * 60000);
 }
 
 async function localCalendar(q) {
@@ -498,6 +580,7 @@ function registerIpc() {
     if (teamMode()) return team.api(method, p, body);
     // on its own (no team server) the Windows app still reads your calendar
     if (method === 'GET' && /^\/api\/calendar(\?|$)/.test(p)) return localCalendar(new URL('http://x' + p).searchParams);
+    if (/^\/api\/mail(\/|$)/.test(p)) return localMail(method, p, body);
     throw new Error('This needs the team server.');
   });
   ipcMain.handle('team:dashboard', (_e, { days, team: t }) => team.dashboard(days, t));
@@ -746,6 +829,7 @@ app.whenReady().then(() => {
   scheduler = new Scheduler(store, notify);
   if (teamMode()) team.start().catch(() => team.listen()); // shows the offline copy until the server answers
   else if (!SELFTEST) scheduler.start();
+  if (!SELFTEST) startMailCheck();
   if (!globalShortcut.register('CommandOrControl+Shift+Space', () => (quickWin ? quickWin.close() : createQuickAdd()))) {
     console.warn('Quick-add hotkey is in use by another app.');
   }
