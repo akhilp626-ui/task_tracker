@@ -18,6 +18,7 @@ const VIEWS = {
   board: ['Board', () => 'Drag cards between columns'],
   planner: ['Week planner', () => 'Drag tasks onto a day to reschedule'],
   completed: ['Completed', () => 'Nice work 🎉'],
+  recurring: ['Recurring', () => 'Tasks that repeat by themselves'],
   tickets: ['Client tickets', () => 'Tasks linked to client ticketing systems'],
   timesheet: ['Timesheet', () => 'Log your time and never miss an update'],
   insights: ['Insights', () => 'How you are doing'],
@@ -164,6 +165,7 @@ function renderSidebar() {
   $('#cnt-today').textContent = todayCount || '';
   $('#cnt-upcoming').textContent = open.filter((t) => t.due && T.dayKey(t.due) > T.dayKey(now)).length || '';
   $('#cnt-all').textContent = open.length || '';
+  $('#cnt-recurring').textContent = open.filter((t) => t.recur).length || '';
   $('#cnt-tickets').textContent = open.filter((t) => t.ticket).length || '';
   if (S.web) {
     const n = open.filter((t) => t.ownerId !== S.me.id).length + mySubtasks().filter((x) => !x.sub.done && x.task.status !== 'done').length;
@@ -292,13 +294,13 @@ function render() {
   const [title, sub] = VIEWS[ui.view];
   $('#viewTitle').textContent = title;
   $('#viewSub').textContent = sub();
-  const listy = ['today', 'upcoming', 'all', 'board', 'planner', 'completed', 'tickets', 'team'].includes(ui.view);
+  const listy = ['today', 'upcoming', 'all', 'board', 'planner', 'completed', 'recurring', 'tickets', 'team'].includes(ui.view);
   document.body.classList.remove('nav-open');
   $('#quickAddBox').classList.toggle('hidden', !listy);
   const c = $('#content');
   const scroll = c.scrollTop;
   const fn = {
-    today: viewToday, upcoming: viewUpcoming, all: viewAll, completed: viewCompleted, board: viewBoard,
+    today: viewToday, upcoming: viewUpcoming, all: viewAll, completed: viewCompleted, recurring: viewRecurring, board: viewBoard,
     planner: viewPlanner, tickets: viewTickets, timesheet: viewTimesheet, assigned: viewAssigned, team: viewTeam, users: viewUsers, insights: viewInsights, badges: viewBadges, settings: viewSettings,
   }[ui.view];
   c.innerHTML = fn();
@@ -396,6 +398,13 @@ function viewAll() {
     group('Today', sortTasks(open.filter((t) => T.isDueToday(t, now))), '☀️') +
     group('Later', sortTasks(later), '📅') +
     group('No date', sortTasks(open.filter((t) => !t.due)), '🗒️');
+}
+
+function viewRecurring() {
+  const list = S.tasks.filter((t) => t.recur && t.status !== 'done').filter(passesFilters).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
+  const help = `<div class="panel" style="margin-bottom:14px"><div class="muted" style="font-size:13px">Click <b>🔁 Repeat</b> in the add bar above, or type it, e.g. <code>Check Payex Integration Error every mon wed fri 10am</code>, <code>Timesheet every weekday 6pm</code>, <code>Backup every month</code>. When you finish one, the next one appears on the next chosen day. To change or stop a repeat, open the task and use <b>Repeat</b>.</div></div>`;
+  if (!list.length) return help + empty('🔁', 'No repeating tasks yet', 'Add one with the 🔁 Repeat button above.');
+  return help + group('Repeating tasks', list, '🔁');
 }
 
 function viewCompleted() {
@@ -1052,6 +1061,55 @@ function bindStatic() {
     render();
   });
 
+  // quick add: repeat picker
+  const DAYS = [1, 2, 3, 4, 5, 6, 0];
+  const drawRepeat = () => {
+    const r = ui.qaRecur;
+    $('#qaRepeat').classList.toggle('on', !!r);
+    $('#qaRepeatLabel').textContent = r ? P.describeRecur(r) + (ui.qaTime ? ' · ' + ui.qaTime : '') : 'Repeat';
+    const kind = !r ? '' : r.freq === 'weekly' && (r.days || []).join() === '1,2,3,4,5' ? 'weekdays' : r.freq;
+    const opt = (k, label) => `<button type="button" class="${kind === k ? 'on' : ''}" data-rk="${k}">${label}</button>`;
+    $('#qaRepeatPop').innerHTML = `<div class="qa-pop-row">${opt('', 'Does not repeat')}${opt('daily', 'Every day')}${opt('weekdays', 'Weekdays')}${opt('weekly', 'Chosen days')}${opt('monthly', 'Every month')}</div>
+      ${r && r.freq === 'weekly' ? `<div class="daypick" style="margin-top:8px">${DAYS.map((d) => `<button type="button" class="${(r.days || []).includes(d) ? 'on' : ''}" data-rd="${d}">${T.DAY_NAMES[d].slice(0, 3)}</button>`).join('')}</div>` : ''}
+      ${r ? `<div class="qa-pop-row" style="margin-top:8px"><label class="muted">At</label><input type="time" id="qaRepeatTime" class="input" value="${ui.qaTime || '10:00'}" style="width:120px"/><button type="button" class="btn small" data-rk="done">Done</button></div>` : ''}`;
+  };
+  ui.qaTime = '10:00';
+  $('#qaRepeat').addEventListener('click', () => {
+    $('#qaRepeatPop').classList.toggle('hidden');
+    drawRepeat();
+  });
+  $('#qaRepeatPop').addEventListener('change', (e) => {
+    if (e.target.id === 'qaRepeatTime') { ui.qaTime = e.target.value; drawRepeat(); }
+  });
+  $('#qaRepeatPop').addEventListener('click', (e) => {
+    const k = e.target.closest('[data-rk]');
+    const d = e.target.closest('[data-rd]');
+    if (k) {
+      const v = k.dataset.rk;
+      if (v === 'done') { $('#qaRepeatPop').classList.add('hidden'); return qa.focus(); }
+      ui.qaRecur = !v ? null : v === 'weekdays' ? { freq: 'weekly', days: [1, 2, 3, 4, 5], interval: 1 } : v === 'weekly' ? { freq: 'weekly', days: [1, 3, 5], interval: 1 } : { freq: v, days: [], interval: 1 };
+      if (!v) $('#qaRepeatPop').classList.add('hidden');
+    } else if (d) {
+      const days = new Set(ui.qaRecur.days || []);
+      const n = Number(d.dataset.rd);
+      days.has(n) ? days.delete(n) : days.add(n);
+      if (!days.size) return toast('⚠️ Pick at least one day');
+      ui.qaRecur = { ...ui.qaRecur, days: [...days].sort() };
+    }
+    drawRepeat();
+  });
+  // first due date of a repeating task picked with the button: the next matching day at the chosen time
+  const firstDue = (recur, time) => {
+    const [h, m] = (time || '10:00').split(':').map(Number);
+    const c = new Date();
+    c.setHours(h, m, 0, 0);
+    const fits = recur.freq !== 'weekly' || !(recur.days || []).length || recur.days.includes(c.getDay());
+    if (c > new Date() && fits) return c.toISOString();
+    if (recur.freq === 'weekly' && (recur.days || []).length) return P.nextOccurrence(c.toISOString(), recur);
+    if (recur.freq === 'monthly' || recur.freq === 'weekly') return c > new Date() ? c.toISOString() : P.nextOccurrence(c.toISOString(), { freq: 'daily', interval: 1 });
+    return P.nextOccurrence(c.toISOString(), recur);
+  };
+
   // quick add
   const qa = $('#quickAdd');
   qa.addEventListener('input', () => {
@@ -1076,7 +1134,9 @@ function bindStatic() {
         p.assigneeId = u.id === S.me.id ? null : u.id;
       }
       delete p.assignTo;
-      if (ui.view === 'today' && !p.due) {
+      if (ui.qaRecur && !p.recur) p.recur = ui.qaRecur;
+      if (p.recur && !p.due) p.due = firstDue(p.recur, ui.qaRecur ? ui.qaTime : '10:00');
+      if ((ui.view === 'today' || ui.view === 'recurring') && !p.due && !p.recur) {
         const d = new Date();
         d.setHours(23, 59, 0, 0);
         p.due = d.toISOString();
@@ -1084,7 +1144,10 @@ function bindStatic() {
       await act('addTask', p);
       qa.value = '';
       $('#qaChips').innerHTML = '';
-      toast(`➕ Added "${p.title}"${p.due ? ' · ' + T.fmtDue(p.due) : ''}${p.assigneeId ? ' · for ' + userName(p.assigneeId) : ''}`);
+      ui.qaRecur = null;
+      $('#qaRepeatPop').classList.add('hidden');
+      drawRepeat();
+      toast(`➕ Added "${p.title}"${p.recur ? ' · 🔁 ' + P.describeRecur(p.recur) : ''}${p.due ? ' · ' + T.fmtDue(p.due) : ''}${p.assigneeId ? ' · for ' + userName(p.assigneeId) : ''}`);
     } else if (e.key === 'Escape') qa.blur();
   });
 

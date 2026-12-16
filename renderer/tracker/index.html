@@ -40,6 +40,7 @@
         <button data-view="all"><span>📋</span>All tasks<em id="cnt-all"></em></button>
         <button data-view="board"><span>🗂️</span>Board</button>
         <button data-view="planner"><span>🗓️</span>Week planner</button>
+        <button data-view="recurring"><span>🔁</span>Recurring<em class="count" id="cnt-recurring"></em></button>
         <button data-view="completed"><span>✅</span>Completed</button>
         <button data-view="tickets"><span>🎫</span>Client tickets<em id="cnt-tickets"></em></button>
         <button data-view="assigned" class="web-only"><span>📥</span>Assigned to me<em id="cnt-assigned"></em></button>
@@ -93,6 +94,8 @@
         <span class="qa-plus">＋</span>
         <input id="quickAdd" placeholder='Add a task…  e.g. "Check Payex errors every mon wed fri 10am !high #payex"   ( N )' autocomplete="off" />
         <div class="qa-chips" id="qaChips"></div>
+        <button class="qa-repeat" id="qaRepeat" type="button" title="Make this a repeating task">🔁 <span id="qaRepeatLabel">Repeat</span></button>
+        <div class="qa-pop hidden" id="qaRepeatPop"></div>
       </section>
 
       <section class="content" id="content"></section>

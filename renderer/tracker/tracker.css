@@ -460,3 +460,13 @@ body:not(.team) .web-only, body:not(.is-admin) .admin-only { display: none !impo
   .todo-dock.chatting { width: calc(100vw - 12px); height: min(560px, 75dvh); }
   .todo-pill { right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); }
 }
+
+/* repeat picker in the add bar */
+.quickadd { position: relative; }
+.qa-repeat { border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.qa-repeat:hover { color: var(--text); border-color: var(--accent); }
+.qa-repeat.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.qa-pop { position: absolute; right: 10px; top: calc(100% + 6px); z-index: 30; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: var(--shadow); max-width: calc(100vw - 40px); }
+.qa-pop-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.qa-pop-row button[data-rk] { border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+.qa-pop-row button[data-rk].on { background: var(--accent); color: #fff; border-color: var(--accent); }
