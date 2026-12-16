@@ -15,7 +15,8 @@ input:focus { border-color: #7c5cff; box-shadow: 0 0 0 3px rgba(124, 92, 255, 0.
 button { width: 100%; margin-top: 6px; padding: 12px; border: 0; border-radius: 12px; font: 600 15px inherit; font-family: inherit; color: #fff; cursor: pointer; background: linear-gradient(135deg, #7c5cff, #ff5ca8); }
 .hidden { display: none; }
 .note { background: #f1edff; color: #4b34c9; padding: 10px 12px; border-radius: 10px; font-size: 13px; }
-.msg { min-height: 20px; margin-top: 12px; color: #d33a55; font-size: 13px; }
+.msg { margin-top: 12px; color: #d33a55; font-size: 13px; }
+.msg:empty { display: none; }
 .msg.ok { color: #13915b; }
 @media (prefers-color-scheme: dark) {
   body { color: #ece9f7; background: #15131f; }

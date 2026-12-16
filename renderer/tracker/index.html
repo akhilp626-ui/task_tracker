@@ -34,30 +34,33 @@
         <div class="xp-bar"><div class="xp-fill" id="xpFill"></div></div>
       </div>
 
+      <div class="me-box web-only"><div class="me-avatar">👤</div><div style="min-width:0"><div class="me-name" id="meName"></div><div class="me-role" id="meRole"></div></div><button class="icon-btn" id="logoutBtn" title="Sign out">⏻</button></div>
+
       <nav class="nav" id="nav">
         <button data-view="today"><span>☀️</span>Today<em id="cnt-today"></em></button>
         <button data-view="upcoming"><span>📅</span>Upcoming<em id="cnt-upcoming"></em></button>
         <button data-view="all"><span>📋</span>All tasks<em id="cnt-all"></em></button>
-        <button data-view="board"><span>🗂️</span>Board</button>
-        <button data-view="planner"><span>🗓️</span>Week planner</button>
-        <button data-view="recurring"><span>🔁</span>Recurring<em class="count" id="cnt-recurring"></em></button>
-        <button data-view="completed"><span>✅</span>Completed</button>
-        <button data-view="tickets"><span>🎫</span>Client tickets<em id="cnt-tickets"></em></button>
+        <div class="nav-head web-only">Team</div>
         <button data-view="assigned" class="web-only"><span>📥</span>Assigned to me<em id="cnt-assigned"></em></button>
         <button data-view="team" class="web-only"><span>👥</span><b class="nl" id="teamNavLabel">Team</b><em id="cnt-team"></em></button>
         <button data-view="dashboard" class="mgr-only"><span>📈</span>Dashboard</button>
-        <div class="nav-sep"></div>
+        <button data-view="users" class="admin-only"><span>🛡️</span>Users &amp; roles</button>
+        <div class="nav-head">Plan</div>
+        <button data-view="board"><span>🗂️</span>Board</button>
+        <button data-view="planner"><span>🗓️</span>Week planner</button>
+        <button data-view="recurring"><span>🔁</span>Recurring<em class="count" id="cnt-recurring"></em></button>
+        <button data-view="tickets"><span>🎫</span>Client tickets<em id="cnt-tickets"></em></button>
+        <button data-view="completed"><span>✅</span>Completed</button>
+        <div class="nav-head">Me</div>
         <button data-view="timesheet"><span>🕒</span>Timesheet<em id="ts-dot" class="dot hidden"></em></button>
         <button data-view="insights"><span>📊</span>Insights</button>
         <button data-view="badges"><span>🏆</span>Badges</button>
         <button data-view="settings"><span>⚙️</span>Settings</button>
-        <button data-view="users" class="admin-only"><span>🛡️</span>Users &amp; roles</button>
       </nav>
 
       <div class="tags-head">Tags</div>
       <div class="tags" id="tagList"></div>
 
-      <div class="me-box web-only"><div class="me-avatar">👤</div><div style="min-width:0"><div class="me-name" id="meName"></div><div class="me-role" id="meRole"></div></div><button class="icon-btn" id="logoutBtn" title="Sign out">⏻</button></div>
 
       <div class="goal" id="goalBox">
         <svg viewBox="0 0 44 44" class="ring"><circle cx="22" cy="22" r="18" class="ring-bg"/><circle cx="22" cy="22" r="18" class="ring-fg" id="goalRing"/></svg>

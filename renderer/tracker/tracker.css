@@ -107,7 +107,7 @@ button { cursor: pointer; }
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav button {
   display: flex; align-items: center; gap: 10px; border: 0; background: transparent;
-  padding: 9px 10px; border-radius: 10px; text-align: left; color: var(--text);
+  padding: 7px 10px; border-radius: 10px; text-align: left; color: var(--text);
   transition: background 0.15s, transform 0.15s;
 }
 .nav button span { width: 22px; text-align: center; }
@@ -231,7 +231,7 @@ select:focus, .input:focus, textarea:focus { border-color: var(--accent); }
 .card .task-title { white-space: normal; }
 
 /* ---------- Planner ---------- */
-.planner { display: grid; grid-template-columns: repeat(7, minmax(120px, 1fr)); gap: 10px; }
+.planner { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
 .day-col { background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px; padding: 10px; min-height: 360px; }
 .day-col.today { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .day-col.over { background: var(--accent-soft); }
@@ -439,11 +439,14 @@ body:not(.team) .web-only, body:not(.is-admin) .admin-only, body:not(.is-mgr) .m
 /* ---------- Todo in the web version ---------- */
 .todo-dock {
   position: fixed; right: 16px; bottom: 16px; z-index: 35; width: 150px; height: 215px;
-  pointer-events: none; transition: width 0.25s ease, height 0.25s ease;
+  pointer-events: none; /* no size animation: the speech bubble would reflow while the box grows */
 }
 .todo-dock.size-small { width: 120px; height: 175px; }
 .todo-dock.size-large { width: 200px; height: 285px; }
-.todo-dock.big { width: 260px; height: 320px; }
+.todo-dock.big { width: 260px; height: 315px; }
+/* talking: the box only grows by the speech bubble's height, so Todo itself stays the same size */
+.todo-dock.size-small.big { height: 275px; }
+.todo-dock.size-large.big { height: 385px; }
 .todo-dock.chatting { width: 360px; height: 560px; }
 .todo-dock iframe { width: 100%; height: 100%; border: 0; background: transparent; color-scheme: normal; pointer-events: none; }
 .todo-dock.live iframe, .todo-dock.touch iframe { pointer-events: auto; }
@@ -459,7 +462,7 @@ body:not(.team) .web-only, body:not(.is-admin) .admin-only, body:not(.is-mgr) .m
 }
 @media (max-width: 820px) {
   .todo-dock, .todo-dock.size-small, .todo-dock.size-large { width: 80px; height: 120px; right: 6px; bottom: calc(6px + env(safe-area-inset-bottom)); }
-  .todo-dock.big { width: min(250px, 70vw); height: 230px; }
+  .todo-dock.big, .todo-dock.size-small.big, .todo-dock.size-large.big { width: min(240px, 66vw); height: 215px; }
   .todo-dock .todo-hide { width: 32px; height: 32px; }
   .todo-dock.chatting { width: calc(100vw - 12px); height: min(560px, 75dvh); }
   .todo-pill { right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); }
@@ -544,3 +547,66 @@ body.drawer-open .todo-dock:not(.chatting) { right: 396px; }
 /* wide screens: keep a clear strip for Todo so it never sits on top of buttons or charts */
 @media (min-width: 1200px) { body.has-dock .content { padding-right: 150px; } }
 @media (min-width: 1280px) { body.has-dock .content { padding-right: 250px; } .todo-dock.big { width: 240px; } }
+
+/* sidebar groups */
+.nav-head { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); padding: 10px 10px 3px; }
+.nav-head:first-child { padding-top: 2px; }
+
+/* labelled form grid (Add a user) */
+.form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 12px; }
+.form-grid .fg { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.form-grid .fg.wide { grid-column: span 2; }
+.form-grid .fg > span { font-size: 12px; font-weight: 600; color: var(--muted); }
+.form-grid .fg small { font-weight: 400; }
+.form-grid .input, .form-grid select { width: 100%; min-width: 0; }
+@media (max-width: 1100px) { .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .form-grid { grid-template-columns: 1fr; } .form-grid .fg.wide { grid-column: auto; } }
+.row-actions .mini, .users-table .mini { white-space: nowrap; }
+.users-table td { white-space: nowrap; }
+.users-table td:nth-child(3) { white-space: normal; word-break: break-word; min-width: 150px; }
+.users-table input.input { min-width: 110px; }
+
+/* cards on the board and week planner: nothing may spill out of the card */
+.card { min-width: 0; overflow: hidden; }
+.card .task-title { overflow-wrap: anywhere; }
+.card .chip { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+.task-meta .chip { max-width: 100%; }
+.day-col { min-width: 0; padding: 8px; }
+.day-col .card { padding: 7px 8px; }
+.day-col .task-meta { gap: 4px; }
+.day-col .chip { font-size: 11px; padding: 1px 6px; }
+
+/* Todo keeps a clear strip on every screen size, so no task row sits under it */
+@media (min-width: 821px) and (max-width: 1199px) { body.has-dock .content { padding-right: 130px; } }
+@media (min-width: 600px) and (max-width: 820px) { body.has-dock .content { padding-right: 92px; } }
+
+/* touch screens (phones and tablets): every button is easy to tap */
+@media (max-width: 820px), (pointer: coarse) {
+  .btn, .segmented button, .chip-btn { min-height: 36px; }
+  .check { width: 32px; height: 32px; flex: 0 0 32px; }
+}
+
+/* users table fits smaller laptops: the user name wraps and the row buttons become icons */
+.users-table input.input { min-width: 90px; }
+.users-table td:nth-child(2) input.input { max-width: 140px; }
+@media (max-width: 1365px) { .users-table .row-actions .lbl { display: none; } .users-table td, .users-table th { padding-left: 5px; padding-right: 5px; } .users-table td:nth-child(3) { min-width: 110px; word-break: break-all; } .users-table input.input { min-width: 80px; } }
+
+/* phones: each user and role is a small card instead of a wide table row */
+@media (max-width: 640px) {
+  .users-table, .users-table tbody, .users-table tr, .users-table td { display: block; width: auto; }
+  .users-table thead { display: none; }
+  .users-table { white-space: normal; overflow: visible; }
+  .table-wrap:has(.users-table) { overflow: visible; }
+  .users-table tr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .users-table td { padding: 0 !important; border: 0 !important; min-width: 0 !important; }
+  .users-table td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 600; color: var(--muted); margin-bottom: 3px; }
+  .users-table input.input, .users-table select { width: 100%; min-width: 0 !important; max-width: none !important; }
+  .users-table td.uname { grid-column: 1 / -1; word-break: break-all; }
+  .users-table td.row-actions { grid-column: 1 / -1; display: flex; gap: 8px; justify-content: flex-end; }
+  .users-table td.row-actions:empty { display: none; }
+  .users-table .row-actions .lbl { display: inline; }
+  .users-table td { white-space: normal !important; }
+  .roles-table tr { grid-template-columns: 1fr; gap: 6px; }
+  .roles-table td[data-label] { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+  .roles-table td[data-label]::before { margin: 0; font-size: 13px; font-weight: 400; color: var(--text); }
+}

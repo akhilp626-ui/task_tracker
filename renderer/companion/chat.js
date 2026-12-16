@@ -202,7 +202,7 @@ export async function handleCommand(input, S, api) {
     const u = findUser(S, m[1]);
     if (!u) return { text: `I don't know anyone called "${m[1]}".`, mood: 'worried', gesture: 'shrug' };
     // privacy: only managers hear about the people they look after
-    const seesTeam = S.me && (S.me.perms || []).includes('team');
+    const seesTeam = S.me && (S.me.perms || { admin: ['team'], manager: ['team'] }[S.me.role] || []).includes('team');
     if (u.id !== S.me.id && (!seesTeam || !u.managed)) return { text: `Sorry, I keep everyone's work private. I can only tell you about your own tasks${seesTeam ? ' and the people you look after' : ''}. 🔒`, mood: 'calm', gesture: 'shrug' };
     const list = S.tasks.concat(S.teamTasks || []).filter((t) => t.status !== 'done' && (t.assigneeId || t.ownerId) === u.id);
     if (!list.length) return { text: `I can't see any open tasks for ${u.name}.`, gesture: 'shrug' };

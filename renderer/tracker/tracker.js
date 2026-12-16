@@ -54,7 +54,10 @@ const act = (name, payload) => tt.action(name, payload).catch((e) => toast('⚠�
 
 // ---------------- helpers ----------------
 const ROLE_NAMES = { admin: 'Administrator', manager: 'Manager', member: 'Member' };
-const has = (perm) => !!(S && S.web && S.me && (S.me.perms || []).includes(perm));
+// permissions come from the server; an older server only sends the role, so fall back to the built-in roles
+const BUILTIN_PERMS = { admin: ['users', 'team', 'all'], manager: ['team'], member: [] };
+const myPerms = () => (S && S.me ? S.me.perms || BUILTIN_PERMS[S.me.role] || [] : []);
+const has = (perm) => !!(S && S.web && myPerms().includes(perm));
 const roleLabel = () => (S.me.roleName || ROLE_NAMES[S.me.role] || S.me.role);
 const PERM_INFO = {
   users: ['Manage users and roles', 'Add, edit and delete people; create roles'],
@@ -436,14 +439,14 @@ function viewCompleted() {
   return group('Completed', done.slice(0, 200), '✅');
 }
 
-function cardHtml(t) {
+function cardHtml(t, inPlanner) {
   const now = new Date();
   const subs = t.subtasks.length;
   return `<div class="card p-${t.priority}" draggable="true" data-id="${t.id}">
     <div class="task-title" data-act="open">${esc(t.title)}</div>
     <div class="task-meta">
       ${ticketChip(t)}
-      ${t.due ? `<span class="chip ${T.isOverdue(t, now) ? 'overdue' : ''}">${esc(T.fmtDue(t.due, now))}</span>` : ''}
+      ${t.due ? `<span class="chip ${T.isOverdue(t, now) ? 'overdue' : ''}" title="${esc(T.fmtDue(t.due, now))}">${esc(inPlanner ? new Date(t.due).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : T.fmtDue(t.due, now))}</span>` : ''}
       ${t.recur ? '<span class="chip accent">🔁</span>' : ''}
       ${subs ? `<span class="chip">${t.subtasks.filter((s) => s.done).length}/${subs}</span>` : ''}
       ${t.tags.map((g) => `<span class="chip">#${esc(g)}</span>`).join('')}
@@ -472,7 +475,7 @@ function viewPlanner() {
     const list = sortTasks(open.filter((t) => t.due && T.dayKey(t.due) === k));
     html += `<div class="day-col ${k === todayKey ? 'today' : ''}" data-drop-day="${k}">
       <h4>${d.toLocaleDateString([], { weekday: 'short' })} <small>${d.getDate()}</small></h4>
-      ${list.map(cardHtml).join('')}</div>`;
+      ${list.map((t) => cardHtml(t, true)).join('')}</div>`;
   }
   html += '</div>';
   const unscheduled = sortTasks(open.filter((t) => !t.due));
@@ -700,12 +703,12 @@ function usersTable() {
   return `<div class="table-wrap"><table class="ts-table users-table"><thead><tr><th>Name</th><th>Team</th><th>User name</th><th>Role</th><th>Active</th><th></th></tr></thead><tbody>${adminUsers.map((u) => {
     const me = u.id === S.me.id;
     return `<tr data-uid="${u.id}">
-      <td><input class="input" data-ufield="name" value="${esc(u.name)}"/></td>
-      <td><input class="input" data-ufield="team" list="teamNames" value="${esc(u.team || '')}" placeholder="e.g. Payments" style="width:130px"/></td>
-      <td>${esc(u.username)}${me ? ' <span class="chip">you</span>' : ''}${u.mustChange ? ' <span class="chip" title="Has not set their own password yet">new</span>' : ''}</td>
-      <td><select data-ufield="role" ${me ? 'disabled title="Another administrator can change your role"' : ''}>${roleOptions(u.role)}</select></td>
-      <td>${me ? 'Yes' : `<label class="switch"><input type="checkbox" data-ufield="active" ${u.active ? 'checked' : ''}/><span></span></label>`}</td>
-      <td class="row-actions">${me ? '' : '<button class="mini" data-act="user-reset" title="Give a new temporary password">🔑 Reset</button><button class="mini danger" data-act="user-delete" title="Delete this user">🗑 Delete</button>'}</td>
+      <td data-label="Name"><input class="input" data-ufield="name" value="${esc(u.name)}"/></td>
+      <td data-label="Team"><input class="input" data-ufield="team" list="teamNames" value="${esc(u.team || '')}" placeholder="e.g. Payments"/></td>
+      <td data-label="User name" class="uname">${esc(u.username)}${me ? ' <span class="chip">you</span>' : ''}${u.mustChange ? ' <span class="chip" title="Has not set their own password yet">new</span>' : ''}</td>
+      <td data-label="Role"><select data-ufield="role" ${me ? 'disabled title="Another administrator can change your role"' : ''}>${roleOptions(u.role)}</select></td>
+      <td data-label="Active">${me ? 'Yes' : `<label class="switch"><input type="checkbox" data-ufield="active" ${u.active ? 'checked' : ''}/><span></span></label>`}</td>
+      <td class="row-actions">${me ? '' : '<button class="mini" data-act="user-reset" title="Give a new temporary password" aria-label="Reset password">🔑<span class="lbl"> Reset</span></button><button class="mini danger" data-act="user-delete" title="Delete this user" aria-label="Delete user">🗑<span class="lbl"> Delete</span></button>'}</td>
     </tr>`;
   }).join('')}</tbody></table></div><datalist id="teamNames">${[...new Set(adminUsers.map((u) => u.team).filter(Boolean))].map((t) => `<option value="${esc(t)}">`).join('')}</datalist>`;
 }
@@ -714,26 +717,29 @@ function rolesTable() {
   if (!adminRoles) return '<div class="muted">Loading…</div>';
   const count = (id) => (adminUsers || []).filter((u) => u.role === id).length;
   const perms = Object.keys(PERM_INFO);
-  return `<div class="table-wrap"><table class="ts-table users-table"><thead><tr><th>Role</th>${perms.map((p) => `<th title="${esc(PERM_INFO[p][1])}">${esc(PERM_INFO[p][0])}</th>`).join('')}<th>People</th><th></th></tr></thead><tbody>${adminRoles.map((r) => `
+  return `<div class="table-wrap"><table class="ts-table users-table roles-table"><thead><tr><th>Role</th>${perms.map((p) => `<th title="${esc(PERM_INFO[p][1])}">${esc(PERM_INFO[p][0])}</th>`).join('')}<th>People</th><th></th></tr></thead><tbody>${adminRoles.map((r) => `
     <tr data-rid="${esc(r.id)}">
-      <td>${r.builtin ? `<b>${esc(r.name)}</b> <span class="chip">built-in</span>` : `<input class="input" data-rfield="name" value="${esc(r.name)}"/>`}</td>
-      ${perms.map((p) => `<td><label class="switch"><input type="checkbox" data-rperm="${p}" ${r.perms.includes(p) ? 'checked' : ''} ${r.id === 'admin' ? 'disabled' : ''}/><span></span></label></td>`).join('')}
-      <td>${count(r.id)}</td>
-      <td>${r.builtin ? '' : '<button class="mini danger" data-act="role-delete">🗑 Delete</button>'}</td>
+      <td class="rname">${r.builtin ? `<b>${esc(r.name)}</b> <span class="chip">built-in</span>` : `<input class="input" data-rfield="name" value="${esc(r.name)}"/>`}</td>
+      ${perms.map((p) => `<td data-label="${esc(PERM_INFO[p][0])}"><label class="switch"><input type="checkbox" data-rperm="${p}" ${r.perms.includes(p) ? 'checked' : ''} ${r.id === 'admin' ? 'disabled' : ''}/><span></span></label></td>`).join('')}
+      <td data-label="People">${count(r.id)}</td>
+      <td class="row-actions">${r.builtin ? '' : '<button class="mini danger" data-act="role-delete">🗑 Delete</button>'}</td>
     </tr>`).join('')}</tbody></table></div>`;
 }
 
 function viewUsers() {
   if (!has('users')) return empty('🔒', 'Administrators only', 'Only an administrator can manage users and roles.');
   return `<div class="panel"><h3>➕ Add a user</h3>
-      <div class="row"><input id="nuEmail" class="input" type="email" placeholder="Email (this is their user name)" style="flex:2;min-width:200px"/>
-        <input id="nuName" class="input" placeholder="Full name" style="flex:1;min-width:140px"/>
-        <input id="nuTeam" class="input" list="teamNames" placeholder="Team, e.g. Payments" style="width:150px"/>
-        <select id="nuRole">${roleOptions('member')}</select>
-        <select id="nuGender" title="Sets how Todo looks for this person; they can change it in Settings"><option value="">Gender: not set</option><option value="female">Female</option><option value="male">Male</option></select></div>
-      <div class="row" style="margin-top:8px"><input id="nuPass" class="input" placeholder="Temporary password (8+ characters)" style="flex:1"/>
-        <button class="btn ghost small" data-act="user-genpass">🎲 Generate</button><button class="btn small" data-act="user-add">Add user</button></div>
-      <div class="muted" style="font-size:12px;margin-top:6px">Give them the address of this site, their email and the temporary password. They choose their own password when they first sign in.</div>
+      <div class="form-grid">
+        <label class="fg wide"><span>Email (their user name)</span><input id="nuEmail" class="input" type="email" placeholder="name@company.com" autocomplete="off"/></label>
+        <label class="fg"><span>Full name</span><input id="nuName" class="input" placeholder="e.g. Ravi Kumar"/></label>
+        <label class="fg"><span>Team</span><input id="nuTeam" class="input" list="teamNames" placeholder="e.g. Payments"/></label>
+        <label class="fg"><span>Role</span><select id="nuRole">${roleOptions('member')}</select></label>
+        <label class="fg"><span>Gender <small>(Todo's look)</small></span><select id="nuGender"><option value="">Not set</option><option value="female">Female</option><option value="male">Male</option></select></label>
+        <label class="fg wide"><span>Temporary password <small>(8+ characters)</small></span><div class="row" style="flex-wrap:nowrap"><input id="nuPass" class="input" placeholder="Type one or generate" style="flex:1;min-width:0"/><button class="btn ghost small" data-act="user-genpass">🎲 Generate</button></div></label>
+      </div>
+      <div class="row" style="margin-top:12px;justify-content:space-between">
+        <div class="muted" style="font-size:12px;flex:1;min-width:200px">Give them the address of this site, their email and the temporary password. They choose their own password when they first sign in.</div>
+        <button class="btn" data-act="user-add">➕ Add user</button></div>
     </div>
     <div class="panel"><h3>👥 Users</h3><div id="usersTable">${usersTable()}</div>
     </div>
@@ -1510,7 +1516,7 @@ async function onContentClick(e) {
       try {
         const u = await tt.admin.create({ username: $('#nuEmail').value.trim(), name: $('#nuName').value.trim(), role: $('#nuRole').value, team: $('#nuTeam').value.trim(), gender: $('#nuGender').value, password: $('#nuPass').value });
         toast(`👤 Added ${u.name}. Share their temporary password with them.`);
-        $('#nuEmail').value = $('#nuName').value = '';
+        $('#nuEmail').value = $('#nuName').value = $('#nuPass').value = '';
         return loadUsers();
       } catch (err) {
         return toast('⚠️ ' + err.message);
