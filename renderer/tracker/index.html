@@ -34,7 +34,7 @@
         <div class="xp-bar"><div class="xp-fill" id="xpFill"></div></div>
       </div>
 
-      <div class="me-box web-only"><div class="me-avatar">👤</div><div style="min-width:0"><div class="me-name" id="meName"></div><div class="me-role" id="meRole"></div></div><button class="icon-btn" id="logoutBtn" title="Sign out">⏻</button></div>
+      <div class="me-box web-only"><button class="me-avatar" id="meAvatar" data-view-link="profile" title="My profile">👤</button><div style="min-width:0" class="me-text" data-view-link="profile" title="My profile"><div class="me-name" id="meName"></div><div class="me-role" id="meRole"></div></div><button class="icon-btn" id="logoutBtn" title="Sign out">⏻</button></div>
 
       <nav class="nav" id="nav">
         <button data-view="today"><span>☀️</span>Today<em id="cnt-today"></em></button>
@@ -52,6 +52,7 @@
         <button data-view="tickets"><span>🎫</span>Client tickets<em id="cnt-tickets"></em></button>
         <button data-view="completed"><span>✅</span>Completed</button>
         <div class="nav-head">Me</div>
+        <button data-view="profile"><span>🙂</span>My profile</button>
         <button data-view="timesheet"><span>🕒</span>Timesheet<em id="ts-dot" class="dot hidden"></em></button>
         <button data-view="insights"><span>📊</span>Insights</button>
         <button data-view="badges"><span>🏆</span>Badges</button>

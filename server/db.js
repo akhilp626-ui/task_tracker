@@ -68,6 +68,8 @@ class DB {
     }
     // added later: the team (department) a person belongs to, e.g. "Payments"
     if (!this.db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'team'").get()) this.db.exec("ALTER TABLE users ADD COLUMN team TEXT NOT NULL DEFAULT ''");
+    // added later: each person's own profile (avatar, job title, phone, status, about)
+    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'profile'").get()) this.db.exec("ALTER TABLE users ADD COLUMN profile TEXT NOT NULL DEFAULT '{}'");
     this.ensureAdmin();
   }
 
@@ -82,7 +84,37 @@ class DB {
 
   // ---------- users ----------
   publicUser(u) {
-    return u && { id: u.id, username: u.username, name: u.name, role: u.role, team: u.team || '', mustChange: !!u.must_change, active: !!u.active, createdAt: u.created_at };
+    return u && { id: u.id, username: u.username, name: u.name, role: u.role, team: u.team || '', profile: parseProfile(u.profile), mustChange: !!u.must_change, active: !!u.active, createdAt: u.created_at };
+  }
+
+  // A person edits their own profile. Role, team and user name stay with the administrator.
+  updateProfile(id, p = {}) {
+    const u = this.userById(id);
+    if (!u) throw new Error('User not found.');
+    const cur = parseProfile(u.profile);
+    const text = (v, max) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
+    const next = { ...cur };
+    if (p.title !== undefined) next.title = text(p.title, 60);
+    if (p.status !== undefined) next.status = text(p.status, 60);
+    if (p.about !== undefined) next.about = text(p.about, 300);
+    if (p.phone !== undefined) {
+      const phone = text(p.phone, 30);
+      if (phone && !/^[+0-9 ()\-]{5,30}$/.test(phone)) throw new Error('Use digits, spaces, + ( ) and - for the phone number.');
+      next.phone = phone;
+    }
+    if (p.avatar !== undefined) {
+      const a = text(p.avatar, 8);
+      if (a && /[\u0000-\u007f]/.test(a.replace(/\u200d/g, ''))) throw new Error('Pick one emoji for your picture.'); // emoji only, no letters or markup
+      next.avatar = a;
+    }
+    if (p.color !== undefined) next.color = /^#[0-9a-f]{6}$/i.test(String(p.color)) ? String(p.color) : '';
+    let name = u.name;
+    if (p.name !== undefined) {
+      name = text(p.name, 80);
+      if (!name) throw new Error('Your name cannot be empty.');
+    }
+    this.db.prepare('UPDATE users SET name = ?, profile = ? WHERE id = ?').run(name, JSON.stringify(next), id);
+    return this.publicUser(this.userById(id));
   }
   userById(id) { return this.db.prepare('SELECT * FROM users WHERE id = ?').get(id); }
   userByName(username) { return this.db.prepare('SELECT * FROM users WHERE username = ?').get(String(username || '').trim()); }
@@ -254,6 +286,15 @@ class DB {
       this.db.exec('ROLLBACK');
       throw e;
     }
+  }
+}
+
+function parseProfile(s) {
+  try {
+    const p = JSON.parse(s || '{}');
+    return p && typeof p === 'object' ? p : {};
+  } catch {
+    return {};
   }
 }
 

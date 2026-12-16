@@ -24,6 +24,7 @@ const VIEWS = {
   insights: ['Insights', () => 'How you are doing'],
   badges: ['Badges', () => 'Your trophy shelf'],
   settings: ['Settings', () => 'Make it yours'],
+  profile: ['My profile', () => (S.web ? 'How your team sees you' : 'About you')],
   assigned: ['Assigned to me', () => 'Tasks and subtasks other people gave you'],
   team: ['Team', () => 'What everyone is working on'],
   users: ['Users & roles', () => 'Add people and choose what they can do'],
@@ -288,6 +289,9 @@ function applyModeClasses() {
   document.body.classList.toggle('web', !!tt.web);
   if (S.web) {
     $('#meName').textContent = S.me.name;
+    const mp = myProfile();
+    $('#meAvatar').textContent = mp.avatar || '👤';
+    $('#meAvatar').style.background = mp.color || '';
     $('#meRole').textContent = roleLabel() + ' · ' + S.me.username;
     $('#logoutBtn').title = tt.web ? 'Sign out' : 'Disconnect from the team server';
   }
@@ -321,7 +325,7 @@ function render() {
   const scroll = c.scrollTop;
   const fn = {
     today: viewToday, upcoming: viewUpcoming, all: viewAll, completed: viewCompleted, recurring: viewRecurring, board: viewBoard,
-    planner: viewPlanner, tickets: viewTickets, dashboard: viewDashboard, timesheet: viewTimesheet, assigned: viewAssigned, team: viewTeam, users: viewUsers, insights: viewInsights, badges: viewBadges, settings: viewSettings,
+    planner: viewPlanner, tickets: viewTickets, profile: viewProfile, dashboard: viewDashboard, timesheet: viewTimesheet, assigned: viewAssigned, team: viewTeam, users: viewUsers, insights: viewInsights, badges: viewBadges, settings: viewSettings,
   }[ui.view];
   c.innerHTML = fn();
   // the chart is drawn at the width of its panel so labels stay readable; measure once and redraw if needed
@@ -334,6 +338,76 @@ function render() {
   if (ui.view === 'settings') fillVoices();
   if (ui.view === 'users') loadUsers();
   renderDrawer();
+}
+
+// ---------------- my profile ----------------
+const AVATARS = ['😀', '😎', '🤓', '🧑‍💻', '👩‍💻', '👨‍💻', '🦸', '🧙', '🥷', '🧑‍🚀', '🐱', '🐶', '🦊', '🐼', '🐨', '🦁', '🐯', '🐸', '🦉', '🐙', '🌟', '🚀', '⚡', '🔥', '🌈', '🍀', '☕', '🎧', '🎯', '💎'];
+const COLORS = ['#ede9fe', '#dbeafe', '#dcfce7', '#fef3c7', '#fee2e2', '#fce7f3', '#e0f2fe', '#f1f5f9'];
+const STATUSES = ['🟢 Available', '🎯 Focusing', '📅 In a meeting', '🏠 Working from home', '🤒 Out sick', '🏖️ On leave'];
+function myProfile() {
+  if (S.web && S.me) return { ...(S.me.profile || {}), name: S.me.name };
+  return { ...(S.settings.profile || {}) };
+}
+function userAvatar(id) {
+  if (S.me && id === S.me.id) return myProfile().avatar || '👤';
+  const u = (S.users || []).find((x) => x.id === id);
+  return (u && u.profile && u.profile.avatar) || '👤';
+}
+async function saveProfile(patch) {
+  try {
+    if (S.web) await tt.updateProfile(patch);
+    else await act('setSettings', { profile: patch });
+    toast('✅ Profile saved');
+    if (S.web && tt.web) S = await tt.getState().catch(() => S);
+    render();
+  } catch (err) {
+    toast('⚠️ ' + err.message);
+    render();
+  }
+}
+function viewProfile() {
+  const p = myProfile();
+  const pf = (key, label, attrs = '', hint = '') => `<label class="fg"><span>${label}${hint ? ` <small>${hint}</small>` : ''}</span><input class="input" data-prof="${key}" value="${esc(p[key] || '')}" ${attrs}/></label>`;
+  const status = p.status || '';
+  const card = `<div class="panel profile-card">
+      <div class="pc-avatar" style="${p.color ? `background:${esc(p.color)}` : ''}">${esc(p.avatar || '👤')}</div>
+      <div class="pc-body">
+        <div class="pc-name">${esc(p.name || (S.web ? '' : 'Your name'))}</div>
+        <div class="muted">${esc([p.title, S.web && S.me.team ? 'Team ' + S.me.team : ''].filter(Boolean).join(' · ') || 'Add a job title below')}</div>
+        ${status ? `<div class="chip pc-status">${esc(status)}</div>` : ''}
+        ${p.about ? `<p class="pc-about">${esc(p.about)}</p>` : ''}
+      </div>
+      <div class="pc-stats">
+        <div><b>${G.levelFromXp(S.game.xp)}</b><span>level</span></div>
+        <div><b>${S.game.streak || 0}🔥</b><span>day streak</span></div>
+        <div><b>${(S.game.badges || []).length}</b><span>badges</span></div>
+      </div>
+    </div>`;
+  const pics = `<div class="panel"><h3>🖼️ Picture</h3>
+      <div class="emoji-grid">${AVATARS.map((a) => `<button class="${a === p.avatar ? 'on' : ''}" data-act="prof-avatar" data-v="${a}" aria-label="Use ${a}">${a}</button>`).join('')}</div>
+      <div class="swatches">${COLORS.map((c) => `<button class="${c === p.color ? 'on' : ''}" style="background:${c}" data-act="prof-color" data-v="${c}" aria-label="Background colour"></button>`).join('')}</div>
+    </div>`;
+  const about = `<div class="panel"><h3>✏️ About you</h3>
+      <div class="form-grid">
+        ${pf('name', 'Display name', 'maxlength="80" autocomplete="name"')}
+        ${pf('title', 'Job title', 'maxlength="60" placeholder="e.g. Payments engineer"')}
+        ${S.web ? pf('phone', 'Phone', 'maxlength="30" inputmode="tel" placeholder="+91 98765 43210"', '(your manager can see it)') : ''}
+        <label class="fg"><span>You are <small>(Todo's look and voice)</small></span><select data-set="profile.gender">${[['', 'Prefer not to say'], ['female', 'Female'], ['male', 'Male']].map(([v, l]) => `<option value="${v}" ${v === ((S.settings.profile || {}).gender || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <label class="fg wide"><span>Status</span><input class="input" data-prof="status" value="${esc(status)}" maxlength="60" placeholder="What are you up to?"/></label>
+        <label class="fg wide" style="grid-column:1/-1"><span>About me</span><textarea class="input" data-prof="about" rows="3" maxlength="300" placeholder="What you work on, how people can best reach you…">${esc(p.about || '')}</textarea></label>
+      </div>
+      <div class="status-presets">${STATUSES.map((x) => `<button class="chip-btn ${x === status ? 'on' : ''}" data-act="prof-status" data-v="${esc(x)}">${esc(x)}</button>`).join('')}${status ? '<button class="chip-btn" data-act="prof-status" data-v="">✕ Clear</button>' : ''}</div>
+      <div class="muted" style="font-size:12px;margin-top:10px">Changes save as you go.${S.web ? ' Your team sees your name and picture; your manager also sees your title, phone, status and about.' : ''}</div>
+    </div>`;
+  const account = S.web ? `<div class="panel"><h3>🔐 Account</h3>
+      <div class="kv"><span>Email (user name)</span><b>${esc(S.me.username)}</b></div>
+      <div class="kv"><span>Role</span><b>${esc(roleLabel())}</b></div>
+      <div class="kv"><span>Team</span><b>${esc(S.me.team || '—')}</b></div>
+      <div class="muted" style="font-size:12px;margin:4px 0 12px">Your email, role and team are set by an administrator.</div>
+      <label class="lbl">Change password</label>
+      <div class="row"><input id="pwCur" class="input" type="password" placeholder="Current password" autocomplete="current-password" style="flex:1;min-width:140px"/><input id="pwNew" class="input" type="password" placeholder="New (8+ characters)" autocomplete="new-password" style="flex:1;min-width:140px"/><button class="btn small" data-act="change-pass">Save</button></div>
+    </div>` : '';
+  return `<div class="profile-page">${card}<div class="grid-2 profile-grid">${about}<div>${pics}${account}</div></div></div>`;
 }
 
 function setView(v) {
@@ -353,7 +427,7 @@ function taskRow(t) {
   const meta = [];
   if (t.ticket && t.ticket.number) meta.push(ticketChip(t));
   if (S.web) {
-    if (t.assigneeId && t.assigneeId !== S.me.id) meta.push(`<span class="chip person">👤 ${esc(userName(t.assigneeId))}</span>`);
+    if (t.assigneeId && t.assigneeId !== S.me.id) meta.push(`<span class="chip person">${esc(userAvatar(t.assigneeId))} ${esc(userName(t.assigneeId))}</span>`);
     if (t.ownerId && t.ownerId !== S.me.id) meta.push(`<span class="chip person">📥 from ${esc(userName(t.ownerId))}</span>`);
     const others = new Set(t.subtasks.filter((x) => x.assigneeId && x.assigneeId !== S.me.id).map((x) => x.assigneeId));
     if (others.size) meta.push(`<span class="chip person" title="Subtasks given to others">👥 ${[...others].map(userName).map(esc).join(', ')}</span>`);
@@ -977,8 +1051,7 @@ function viewSettings() {
   themes.push(['sunset', lvl >= 6 ? 'Sunset' : 'Sunset 🔒 Lv 6'], ['forest', lvl >= 8 ? 'Forest' : 'Forest 🔒 Lv 8']);
   const account = S.web ? `<div class="panel"><h3>🔐 Account</h3>
       <div class="field"><label>Signed in as<small>${esc(S.me.username)} · ${esc(roleLabel())}${tt.web ? '' : ' · ' + esc((S.teamConn || {}).url || '')}</small></label><button class="btn ghost small" data-act="logout">${tt.web ? 'Sign out' : 'Disconnect'}</button></div>
-      <div class="field" style="display:block"><label>Change password</label>
-        <div class="row"><input id="pwCur" class="input" type="password" placeholder="Current" autocomplete="current-password" style="flex:1"/><input id="pwNew" class="input" type="password" placeholder="New (8+ characters)" autocomplete="new-password" style="flex:1"/><button class="btn small" data-act="change-pass">Save</button></div></div>
+      <div class="field"><label>Profile and password<small>Your name, picture, status and password</small></label><button class="btn small" data-act="open-profile">🙂 My profile</button></div>
       ${tt.web ? '<div class="field"><label>Phone & browser notifications<small>Reminders pop up while Task Tracker is open in a tab or installed app</small></label><button class="btn small" data-act="test-notify">Turn on</button></div>' : teamStatusRow()}
     </div>` : tt.web ? '' : teamSignInPanel();
   return `<div class="settings">
@@ -1250,6 +1323,7 @@ function bindStatic() {
     const b = e.target.closest('button[data-view]');
     if (b) setView(b.dataset.view);
   });
+  document.querySelectorAll('[data-view-link]').forEach((el) => el.addEventListener('click', () => setView(el.dataset.viewLink)));
   $('#tagList').addEventListener('click', (e) => {
     const b = e.target.closest('[data-tag]');
     if (!b) return;
@@ -1512,6 +1586,10 @@ async function onContentClick(e) {
       }
     }
     case 'user-genpass': $('#nuPass').value = genPassword(); return;
+    case 'prof-avatar': return saveProfile({ avatar: el.dataset.v });
+    case 'prof-color': return saveProfile({ color: el.dataset.v });
+    case 'prof-status': return saveProfile({ status: el.dataset.v });
+    case 'open-profile': return setView('profile');
     case 'user-add': {
       try {
         const u = await tt.admin.create({ username: $('#nuEmail').value.trim(), name: $('#nuName').value.trim(), role: $('#nuRole').value, team: $('#nuTeam').value.trim(), gender: $('#nuGender').value, password: $('#nuPass').value });
@@ -1656,6 +1734,12 @@ function onSettingChange(e) {
     const f = el.dataset.ufield;
     const v = f === 'active' ? el.checked : el.value;
     return tt.admin.update(uid, { [f]: v }).then((u) => { toast(`✅ Saved ${u.name}`); loadUsers(); }).catch((err) => { toast('⚠️ ' + err.message); loadUsers(); });
+  }
+  if (el.dataset.prof) {
+    const key = el.dataset.prof;
+    const v = el.value.trim();
+    if (v === (myProfile()[key] || '')) return;
+    return saveProfile({ [key]: v });
   }
   const path = el.dataset.set;
   if (!path) return;

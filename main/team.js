@@ -199,6 +199,12 @@ class TeamClient {
     return data;
   }
 
+  async updateProfile(p) {
+    const { data } = await this.request('PATCH', '/api/me', p);
+    await this.refresh();
+    return data;
+  }
+
   async admin(method, p, body) {
     if (!/^\/api\/admin\/(users|roles)(\/[\w-]+(\/password)?)?$/.test(p) || !['GET', 'POST', 'PATCH', 'DELETE'].includes(method)) throw new Error('Bad request.');
     const { data } = await this.request(method, p, body);

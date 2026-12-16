@@ -71,8 +71,8 @@ function userDirectory(viewer) {
   const users = usersById();
   return [...users.values()].filter((x) => x.active).map((x) =>
     x.id === viewer.id || manages(viewer, x.id, users)
-      ? { id: x.id, name: x.name, username: x.username, role: x.role, roleName: roleName(x.role), team: x.team, managed: x.id !== viewer.id }
-      : { id: x.id, name: x.name });
+      ? { id: x.id, name: x.name, username: x.username, role: x.role, roleName: roleName(x.role), team: x.team, profile: x.profile, managed: x.id !== viewer.id }
+      : { id: x.id, name: x.name, profile: { avatar: x.profile.avatar || '', color: x.profile.color || '' } }); // others: name and picture only
 }
 
 // What one user sees: their personal data, their own/assigned tasks, and the team tasks they may view.
@@ -84,7 +84,7 @@ function stateFor(u) {
     ...personal,
     tasks: visible.filter((t) => isMine(u, t)),
     teamTasks: visible.filter((t) => !isMine(u, t)),
-    me: { id: u.id, name: u.name, username: u.username, role: u.role, roleName: roleName(u.role), perms: db.perms(u), team: u.team || '' },
+    me: { id: u.id, name: u.name, username: u.username, role: u.role, roleName: roleName(u.role), perms: db.perms(u), team: u.team || '', profile: db.publicUser(u).profile },
     users: userDirectory(u),
     web: true,
   };
@@ -174,6 +174,17 @@ api.use(passwordChanged);
 
 api.get('/state', (req, res) => res.json(stateFor(req.user)));
 api.get('/users', (req, res) => res.json(userDirectory(req.user)));
+
+// everyone edits their own profile
+api.patch('/me', (req, res) => {
+  try {
+    const user = db.updateProfile(req.user.id, req.body || {});
+    broadcastAll('users');
+    res.json({ user });
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
 
 // ---------------- actions on tasks and personal data ----------------
 const undoStacks = new Map(); // userId -> [{personal, tasks: {id: before|null}}]

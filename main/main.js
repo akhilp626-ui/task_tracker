@@ -477,6 +477,7 @@ function registerIpc() {
     leaveTeamMode();
     return true;
   });
+  ipcMain.handle('team:profile', (_e, p) => team.updateProfile(p));
   ipcMain.handle('team:dashboard', (_e, { days, team: t }) => team.dashboard(days, t));
   ipcMain.handle('team:admin', (_e, { method, path: p, body }) => team.admin(method, p, body));
 

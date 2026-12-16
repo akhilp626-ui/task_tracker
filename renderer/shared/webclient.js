@@ -163,6 +163,7 @@
     // web-only
     logout: async () => { await call('POST', '/api/logout', {}); location.href = '/login'; },
     changePassword: (current, next) => call('POST', '/api/password', { current, next }),
+    updateProfile: (p) => call('PATCH', '/api/me', p),
     dashboard: (days, team) => call('GET', `/api/dashboard?days=${encodeURIComponent(days || 30)}&team=${encodeURIComponent(team || '')}`),
     admin: {
       users: () => call('GET', '/api/admin/users'),
