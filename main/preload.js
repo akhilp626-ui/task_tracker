@@ -31,12 +31,18 @@ contextBridge.exposeInMainWorld('tt', {
     connect: (url, username, password) => ipcRenderer.invoke('team:connect', { url, username, password }),
   },
   logout: () => ipcRenderer.invoke('team:logout'),
+  dashboard: (days, team) => ipcRenderer.invoke('team:dashboard', { days, team }),
   changePassword: (current, next) => ipcRenderer.invoke('team:password', { current, next }),
   admin: {
     users: () => ipcRenderer.invoke('team:admin', { method: 'GET', path: '/api/admin/users' }),
     create: (u) => ipcRenderer.invoke('team:admin', { method: 'POST', path: '/api/admin/users', body: u }),
     update: (id, patch) => ipcRenderer.invoke('team:admin', { method: 'PATCH', path: '/api/admin/users/' + encodeURIComponent(id), body: patch }),
     resetPassword: (id, password) => ipcRenderer.invoke('team:admin', { method: 'POST', path: `/api/admin/users/${encodeURIComponent(id)}/password`, body: { password } }),
+    remove: (id) => ipcRenderer.invoke('team:admin', { method: 'DELETE', path: '/api/admin/users/' + encodeURIComponent(id) }),
+    roles: () => ipcRenderer.invoke('team:admin', { method: 'GET', path: '/api/admin/roles' }),
+    createRole: (r) => ipcRenderer.invoke('team:admin', { method: 'POST', path: '/api/admin/roles', body: r }),
+    updateRole: (id, patch) => ipcRenderer.invoke('team:admin', { method: 'PATCH', path: '/api/admin/roles/' + encodeURIComponent(id), body: patch }),
+    deleteRole: (id) => ipcRenderer.invoke('team:admin', { method: 'DELETE', path: '/api/admin/roles/' + encodeURIComponent(id) }),
   },
 
   // AI

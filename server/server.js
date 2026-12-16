@@ -29,11 +29,32 @@ app.use(express.json({ limit: '1mb' }));
 
 // ---------------- helpers ----------------
 const clone = (o) => JSON.parse(JSON.stringify(o));
-const isPrivileged = (u) => u.role === 'admin' || u.role === 'manager';
-const canSee = (u, t) => isPrivileged(u) || t.ownerId === u.id || t.assigneeId === u.id || (t.subtasks || []).some((s) => s.assigneeId === u.id);
+const can = (u, perm) => db.perms(u).includes(perm);
+const isPrivileged = (u) => can(u, 'team');
+const usersById = () => new Map(db.listUsers().map((x) => [x.id, x]));
+
+// Privacy: a member sees only their own work. A manager sees the people they look after:
+// everyone in their team, or everyone when no team is set for the manager. The administrator sees everyone.
+function manages(u, otherId, users) {
+  if (!otherId || !can(u, 'team')) return false;
+  if (can(u, 'all') || !u.team) return true;
+  const o = users.get(otherId);
+  return !!o && o.team === u.team;
+}
+const people = (t) => [t.ownerId, t.assigneeId, ...(t.subtasks || []).map((s) => s.assigneeId)].filter(Boolean);
+const involved = (u, t) => t.ownerId === u.id || t.assigneeId === u.id || (t.subtasks || []).some((s) => s.assigneeId === u.id);
+const oversees = (u, t, users) => people(t).some((id) => id !== u.id && manages(u, id, users));
+const canSee = (u, t, users = usersById()) => involved(u, t) || oversees(u, t, users);
 const isMine = (u, t) => (t.assigneeId ? t.assigneeId === u.id : t.ownerId === u.id);
-const canEdit = (u, t) => isPrivileged(u) || t.ownerId === u.id || t.assigneeId === u.id;
-const canDelete = (u, t) => isPrivileged(u) || t.ownerId === u.id;
+const canEdit = (u, t, users = usersById()) => t.ownerId === u.id || t.assigneeId === u.id || (isPrivileged(u) && oversees(u, t, users));
+const canDelete = (u, t, users = usersById()) => t.ownerId === u.id || (isPrivileged(u) && oversees(u, t, users));
+
+// Someone who only has a subtask on another person's task sees that task and their own subtasks, not the others'.
+function redactFor(u, t, users) {
+  if (t.ownerId === u.id || t.assigneeId === u.id || oversees(u, t, users)) return t;
+  const mine = t.subtasks.filter((s) => s.assigneeId === u.id);
+  return { ...t, subtasks: mine, hiddenSubtasks: t.subtasks.length - mine.length, notes: '' };
+}
 
 function readCookie(req, name) {
   const m = (req.headers.cookie || '').split(';').map((x) => x.trim()).find((x) => x.startsWith(name + '='));
@@ -45,20 +66,26 @@ function setSessionCookie(req, res, token, maxAgeSec) {
   res.append('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure ? '; Secure' : ''}`);
 }
 
-function userDirectory() {
-  return db.listUsers().filter((u) => u.active).map((u) => ({ id: u.id, name: u.name, username: u.username, role: u.role }));
+// Names for assigning work go to everyone; email, role and team only to the managers who look after that person.
+function userDirectory(viewer) {
+  const users = usersById();
+  return [...users.values()].filter((x) => x.active).map((x) =>
+    x.id === viewer.id || manages(viewer, x.id, users)
+      ? { id: x.id, name: x.name, username: x.username, role: x.role, roleName: roleName(x.role), team: x.team, managed: x.id !== viewer.id }
+      : { id: x.id, name: x.name });
 }
 
 // What one user sees: their personal data, their own/assigned tasks, and the team tasks they may view.
 function stateFor(u) {
   const personal = db.personal(u.id);
-  const visible = db.allTasks().filter((t) => canSee(u, t));
+  const users = usersById();
+  const visible = db.allTasks().filter((t) => canSee(u, t, users)).map((t) => redactFor(u, t, users));
   return {
     ...personal,
     tasks: visible.filter((t) => isMine(u, t)),
     teamTasks: visible.filter((t) => !isMine(u, t)),
-    me: { id: u.id, name: u.name, username: u.username, role: u.role },
-    users: userDirectory(),
+    me: { id: u.id, name: u.name, username: u.username, role: u.role, roleName: roleName(u.role), perms: db.perms(u), team: u.team || '' },
+    users: userDirectory(u),
     web: true,
   };
 }
@@ -85,7 +112,9 @@ function auth(req, res, next) {
 
 // Requests that change data must be JSON with our header: browsers will not send that cross-site without permission.
 function sameSite(req, res, next) {
-  if (req.method !== 'GET' && (req.get('x-tt') !== '1' || !req.is('application/json'))) return res.status(403).json({ error: 'Bad request origin.' });
+  // the custom header can't be sent cross-site without permission; changes with a body must also be JSON
+  const needsJson = req.method !== 'GET' && req.method !== 'DELETE';
+  if (req.method !== 'GET' && (req.get('x-tt') !== '1' || (needsJson && !req.is('application/json')))) return res.status(403).json({ error: 'Bad request origin.' });
   next();
 }
 
@@ -94,8 +123,9 @@ function passwordChanged(req, res, next) {
   next();
 }
 
+const roleName = (id) => (db.role(id) || { name: id }).name;
 function adminOnly(req, res, next) {
-  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Only the administrator can do this.' });
+  if (!can(req.user, 'users')) return res.status(403).json({ error: 'Only an administrator can do this.' });
   next();
 }
 
@@ -143,7 +173,7 @@ api.post('/password', (req, res) => {
 api.use(passwordChanged);
 
 api.get('/state', (req, res) => res.json(stateFor(req.user)));
-api.get('/users', (req, res) => res.json(userDirectory()));
+api.get('/users', (req, res) => res.json(userDirectory(req.user)));
 
 // ---------------- actions on tasks and personal data ----------------
 const undoStacks = new Map(); // userId -> [{personal, tasks: {id: before|null}}]
@@ -162,13 +192,13 @@ function notifyUser(userId, alert) {
 function runUserAction(u, name, payload) {
   if (!Object.prototype.hasOwnProperty.call(actions, name) || BLOCKED.has(name)) throw new Error('Unknown action.');
   const personal = db.personal(u.id);
-  const visible = db.allTasks().filter((t) => canSee(u, t));
+  const users = usersById();
+  const visible = db.allTasks().filter((t) => canSee(u, t, users));
   const before = new Map(visible.map((t) => [t.id, JSON.stringify(t)]));
   const state = { ...personal, tasks: clone(visible) };
   const events = [];
   const result = actions[name](state, payload || {}, events);
 
-  const users = new Map(db.listUsers().map((x) => [x.id, x]));
   const validAssignee = (id) => !id || (users.get(id) && users.get(id).active);
   const after = new Map(state.tasks.map((t) => [t.id, t]));
   const changes = []; // {id, before, after}
@@ -182,7 +212,7 @@ function runUserAction(u, name, payload) {
         // a new task: owned by the person who created it (a recurring copy keeps its owner)
         const fromRecurring = name === 'setStatus' || name === 'toggleDone';
         if (!fromRecurring || !t.ownerId) t.ownerId = u.id;
-      } else if (!canEdit(u, old)) {
+      } else if (!canEdit(u, old, users)) {
         // someone with only a subtask may tick their own subtasks and nothing else
         const probe = clone(t);
         probe.subtasks.forEach((s) => {
@@ -217,7 +247,7 @@ function runUserAction(u, name, payload) {
     for (const [id, raw] of before) {
       if (after.has(id)) continue;
       const old = JSON.parse(raw);
-      if (!canDelete(u, old)) throw new Error('Only the person who created this task (or a manager) can delete it.');
+      if (!canDelete(u, old, users)) throw new Error('Only the person who created this task (or a manager) can delete it.');
       db.deleteTask(id);
       changes.push({ id, before: old, after: null });
     }
@@ -270,6 +300,93 @@ api.get('/export', (req, res) => {
   res.json({ ...s, users: undefined });
 });
 
+// ---------------- manager dashboard ----------------
+const T = require('../renderer/shared/time.js');
+
+function dashboard(viewer, { days = 30, team = '' } = {}) {
+  const users = usersById();
+  const now = new Date();
+  const today = T.dayKey(now);
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - (days - 1));
+  const startKey = T.dayKey(start);
+  const inPeriod = (iso) => iso && new Date(iso) >= start;
+
+  // the people this manager looks after (and themselves)
+  const scope = [...users.values()].filter((x) => x.active && (x.id === viewer.id || manages(viewer, x.id, users)) && (!team || (x.team || '') === team));
+  const ids = new Set(scope.map((x) => x.id));
+  const tasks = db.allTasks().filter((t) => canSee(viewer, t, users));
+  const holder = (t) => t.assigneeId || t.ownerId;
+  const workdays = []; // Mon–Fri in the period, up to today
+  for (let d = new Date(start); T.dayKey(d) <= today; d.setDate(d.getDate() + 1)) if (d.getDay() >= 1 && d.getDay() <= 5) workdays.push(T.dayKey(d));
+
+  const minutesByTask = new Map();
+  const perPerson = scope.map((x) => {
+    const p = db.personal(x.id);
+    const log = (p.timeLog || []).filter((e) => e.date >= startKey && e.date <= today);
+    log.forEach((e) => e.taskId && minutesByTask.set(e.taskId, (minutesByTask.get(e.taskId) || 0) + e.minutes));
+    const mine = tasks.filter((t) => holder(t) === x.id);
+    const open = mine.filter((t) => t.status !== 'done');
+    const done = mine.filter((t) => t.status === 'done' && inPeriod(t.completedAt));
+    const withDue = done.filter((t) => t.due);
+    const daily = (p.timesheet && p.timesheet.daily) || {};
+    const subs = tasks.flatMap((t) => t.subtasks.filter((s) => s.assigneeId === x.id && !s.done));
+    return {
+      id: x.id, name: x.name, team: x.team || '', role: x.role, roleName: roleName(x.role),
+      open: open.length,
+      inProgress: open.filter((t) => t.status === 'doing').length,
+      overdue: open.filter((t) => T.isOverdue(t, now)).length,
+      dueToday: open.filter((t) => t.due && T.dayKey(t.due) === today).length,
+      openSubtasks: subs.length,
+      done: done.length,
+      onTime: withDue.length ? Math.round((withDue.filter((t) => new Date(t.completedAt) <= new Date(t.due)).length / withDue.length) * 100) : null,
+      minutes: log.reduce((a, e) => a + e.minutes, 0),
+      timesheetDays: workdays.filter((k) => daily[k]).length,
+      lastActive: [...done.map((t) => t.completedAt), ...log.map((e) => e.at)].sort().pop() || null,
+    };
+  });
+
+  const scoped = tasks.filter((t) => ids.has(holder(t)));
+  const byDay = [];
+  for (let d = new Date(start); T.dayKey(d) <= today; d.setDate(d.getDate() + 1)) {
+    const k = T.dayKey(d);
+    byDay.push({ day: k, done: scoped.filter((t) => t.status === 'done' && t.completedAt && T.dayKey(t.completedAt) === k).length });
+  }
+  const teams = new Map();
+  for (const r of perPerson) {
+    const k = r.team || 'No team';
+    const g = teams.get(k) || { team: k, people: 0, open: 0, overdue: 0, done: 0, minutes: 0 };
+    g.people++; g.open += r.open; g.overdue += r.overdue; g.done += r.done; g.minutes += r.minutes;
+    teams.set(k, g);
+  }
+  const name = (id) => (users.get(id) || {}).name || '—';
+  const openTasks = scoped.filter((t) => t.status !== 'done').map((t) => ({
+    id: t.id, title: t.title, person: name(holder(t)), personId: holder(t), team: (users.get(holder(t)) || {}).team || '',
+    owner: name(t.ownerId), status: t.status, priority: t.priority, due: t.due, overdue: T.isOverdue(t, now),
+    ageDays: Math.floor((now - new Date(t.createdAt)) / 86400000),
+    subtasks: [t.subtasks.filter((s) => s.done).length, t.subtasks.length],
+    ticket: t.ticket ? t.ticket.number : '', recur: !!t.recur, minutes: minutesByTask.get(t.id) || 0,
+  }));
+  const sum = (k) => perPerson.reduce((a, r) => a + r[k], 0);
+  const allDone = scoped.filter((t) => t.status === 'done' && inPeriod(t.completedAt) && t.due);
+  return {
+    days, team, workdays: workdays.length,
+    teamsAvailable: [...new Set([...users.values()].filter((x) => x.active && manages(viewer, x.id, users)).map((x) => x.team || ''))].sort(),
+    totals: {
+      people: perPerson.length, open: sum('open'), overdue: sum('overdue'), done: sum('done'), minutes: sum('minutes'),
+      onTime: allDone.length ? Math.round((allDone.filter((t) => new Date(t.completedAt) <= new Date(t.due)).length / allDone.length) * 100) : null,
+    },
+    byDay, people: perPerson, teams: [...teams.values()], tasks: openTasks,
+  };
+}
+
+api.get('/dashboard', (req, res) => {
+  if (!isPrivileged(req.user)) return res.status(403).json({ error: 'Dashboards are for managers.' });
+  const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+  res.json(dashboard(req.user, { days, team: String(req.query.team || '').slice(0, 40) }));
+});
+
 // ---------------- administrator: users and roles ----------------
 api.get('/admin/users', adminOnly, (req, res) => res.json(db.listUsers()));
 api.post('/admin/users', adminOnly, (req, res) => {
@@ -289,13 +406,39 @@ api.post('/admin/users', adminOnly, (req, res) => {
 });
 api.patch('/admin/users/:id', adminOnly, (req, res) => {
   try {
-    const { name, role, active } = req.body || {};
-    res.json(db.updateUser(req.params.id, { name, role, active }));
+    const { name, role, active, team } = req.body || {};
+    res.json(db.updateUser(req.params.id, { name, role, active, team }, req.user.id));
     broadcastAll('users');
   } catch (e) {
     res.status(400).json({ error: e.message });
   }
 });
+api.delete('/admin/users/:id', adminOnly, (req, res) => {
+  try {
+    const name = db.deleteUser(req.params.id, req.user.id);
+    undoStacks.delete(req.params.id);
+    res.json({ ok: true, name });
+    broadcastAll('users');
+    broadcastAll('changed');
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+});
+
+// roles: built-in Administrator / Manager / Member, plus roles the administrators add
+const roleRoute = (fn) => (req, res) => {
+  try {
+    res.json(fn(req));
+    broadcastAll('users');
+  } catch (e) {
+    res.status(400).json({ error: e.message });
+  }
+};
+api.get('/admin/roles', adminOnly, (req, res) => res.json(db.listRoles()));
+api.post('/admin/roles', adminOnly, roleRoute((req) => db.createRole(req.body || {})));
+api.patch('/admin/roles/:id', adminOnly, roleRoute((req) => db.updateRole(req.params.id, req.body || {})));
+api.delete('/admin/roles/:id', adminOnly, roleRoute((req) => { db.deleteRole(req.params.id); return { ok: true }; }));
+
 api.post('/admin/users/:id/password', adminOnly, (req, res) => {
   const u = db.userById(req.params.id);
   if (!u) return res.status(404).json({ error: 'User not found.' });

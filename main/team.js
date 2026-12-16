@@ -194,8 +194,13 @@ class TeamClient {
     return data.ok;
   }
 
+  async dashboard(days, team) {
+    const { data } = await this.request('GET', `/api/dashboard?days=${encodeURIComponent(Number(days) || 30)}&team=${encodeURIComponent(String(team || ''))}`);
+    return data;
+  }
+
   async admin(method, p, body) {
-    if (!/^\/api\/admin\/users(\/[\w-]+(\/password)?)?$/.test(p)) throw new Error('Bad request.');
+    if (!/^\/api\/admin\/(users|roles)(\/[\w-]+(\/password)?)?$/.test(p) || !['GET', 'POST', 'PATCH', 'DELETE'].includes(method)) throw new Error('Bad request.');
     const { data } = await this.request(method, p, body);
     return data;
   }

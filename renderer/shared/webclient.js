@@ -163,11 +163,17 @@
     // web-only
     logout: async () => { await call('POST', '/api/logout', {}); location.href = '/login'; },
     changePassword: (current, next) => call('POST', '/api/password', { current, next }),
+    dashboard: (days, team) => call('GET', `/api/dashboard?days=${encodeURIComponent(days || 30)}&team=${encodeURIComponent(team || '')}`),
     admin: {
       users: () => call('GET', '/api/admin/users'),
       create: (u) => call('POST', '/api/admin/users', u),
       update: (id, patch) => call('PATCH', '/api/admin/users/' + encodeURIComponent(id), patch),
       resetPassword: (id, password) => call('POST', `/api/admin/users/${encodeURIComponent(id)}/password`, { password }),
+      remove: (id) => call('DELETE', '/api/admin/users/' + encodeURIComponent(id)),
+      roles: () => call('GET', '/api/admin/roles'),
+      createRole: (r) => call('POST', '/api/admin/roles', r),
+      updateRole: (id, patch) => call('PATCH', '/api/admin/roles/' + encodeURIComponent(id), patch),
+      deleteRole: (id) => call('DELETE', '/api/admin/roles/' + encodeURIComponent(id)),
     },
   };
 

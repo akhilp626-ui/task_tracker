@@ -27,6 +27,7 @@ const VIEWS = {
   assigned: ['Assigned to me', () => 'Tasks and subtasks other people gave you'],
   team: ['Team', () => 'What everyone is working on'],
   users: ['Users & roles', () => 'Add people and choose what they can do'],
+  dashboard: ['Dashboard', () => (S.me && S.me.team && !has('all') ? `Team ${S.me.team}` : 'Your team at a glance')],
 };
 
 // ---------------- boot ----------------
@@ -53,6 +54,13 @@ const act = (name, payload) => tt.action(name, payload).catch((e) => toast('⚠�
 
 // ---------------- helpers ----------------
 const ROLE_NAMES = { admin: 'Administrator', manager: 'Manager', member: 'Member' };
+const has = (perm) => !!(S && S.web && S.me && (S.me.perms || []).includes(perm));
+const roleLabel = () => (S.me.roleName || ROLE_NAMES[S.me.role] || S.me.role);
+const PERM_INFO = {
+  users: ['Manage users and roles', 'Add, edit and delete people; create roles'],
+  team: ['See the team\'s work', 'See and edit the work of the people they look after, with dashboards'],
+  all: ['Everyone, not just their team', 'Look after everyone, whatever team they are in'],
+};
 function allTasks() {
   return S.teamTasks ? S.tasks.concat(S.teamTasks) : S.tasks;
 }
@@ -68,8 +76,9 @@ function userOptions(selected, noneLabel) {
 function findUser(token) {
   const q = String(token || '').toLowerCase();
   if (!q || !S.users) return null;
-  return S.users.find((u) => u.username.toLowerCase() === q) ||
-    S.users.find((u) => u.username.toLowerCase().startsWith(q) || u.name.toLowerCase().startsWith(q)) || null;
+  const un = (u) => (u.username || '').toLowerCase(); // members only get names of other people
+  return S.users.find((u) => un(u) === q) ||
+    S.users.find((u) => (un(u) && un(u).startsWith(q)) || u.name.toLowerCase().startsWith(q)) || null;
 }
 function mySubtasks() {
   // subtasks given to me inside tasks that are not mine
@@ -267,13 +276,19 @@ function createTodoDock() {
 // S.web: signed in to a team server (browser, phone or Windows app). tt.web: running in a browser.
 function applyModeClasses() {
   document.body.classList.toggle('team', !!S.web);
-  document.body.classList.toggle('is-admin', !!(S.web && S.me.role === 'admin'));
+  document.body.classList.toggle('is-admin', has('users'));
+  const mgr = has('team');
+  document.body.classList.toggle('is-mgr', mgr);
+  // members see only their own work: the "Team" list becomes the tasks they gave to others
+  VIEWS.team = mgr ? ['Team', () => 'What the people you look after are working on'] : ['Given to others', () => 'Tasks and subtasks you gave to other people'];
+  $('#teamNavLabel').textContent = mgr ? 'Team' : 'Given to others';
   document.body.classList.toggle('web', !!tt.web);
   if (S.web) {
     $('#meName').textContent = S.me.name;
-    $('#meRole').textContent = ROLE_NAMES[S.me.role] + ' · ' + S.me.username;
+    $('#meRole').textContent = roleLabel() + ' · ' + S.me.username;
     $('#logoutBtn').title = tt.web ? 'Sign out' : 'Disconnect from the team server';
-  } else if (['assigned', 'team', 'users'].includes(ui.view)) ui.view = 'today';
+  }
+  if ((!S.web && ['assigned', 'team', 'users', 'dashboard'].includes(ui.view)) || (ui.view === 'dashboard' && !mgr)) ui.view = 'today';
 }
 
 async function signOut() {
@@ -303,9 +318,15 @@ function render() {
   const scroll = c.scrollTop;
   const fn = {
     today: viewToday, upcoming: viewUpcoming, all: viewAll, completed: viewCompleted, recurring: viewRecurring, board: viewBoard,
-    planner: viewPlanner, tickets: viewTickets, timesheet: viewTimesheet, assigned: viewAssigned, team: viewTeam, users: viewUsers, insights: viewInsights, badges: viewBadges, settings: viewSettings,
+    planner: viewPlanner, tickets: viewTickets, dashboard: viewDashboard, timesheet: viewTimesheet, assigned: viewAssigned, team: viewTeam, users: viewUsers, insights: viewInsights, badges: viewBadges, settings: viewSettings,
   }[ui.view];
   c.innerHTML = fn();
+  // the chart is drawn at the width of its panel so labels stay readable; measure once and redraw if needed
+  const ch = ui.view === 'dashboard' && c.querySelector('.chart');
+  if (ch && Math.abs(ch.clientWidth - (ui.chartW || 560)) > 24) {
+    ui.chartW = ch.clientWidth;
+    c.innerHTML = fn();
+  }
   c.scrollTop = scroll;
   if (ui.view === 'settings') fillVoices();
   if (ui.view === 'users') loadUsers();
@@ -484,9 +505,150 @@ function viewTeam() {
     (byPerson[who] = byPerson[who] || []).push(t);
   });
   const picker = `<div class="row" style="margin:6px 0 4px"><select id="teamPerson">${userOptions(ui.teamPerson, 'Everyone')}</select>
-    <span class="muted" style="font-size:12px">${S.me.role === 'member' ? 'You see your own tasks and the ones you gave to others.' : 'You can see every task in the team.'} Assign with <b>&gt;name</b> in quick add.</span></div>`;
+    <span class="muted" style="font-size:12px">${!has('team') ? 'Only your own work is shown: tasks you gave to others, and tasks you share a subtask on.' : 'You see the work of the people you look after.'} Assign with <b>&gt;name</b> in quick add.</span></div>`;
   const ids = Object.keys(byPerson).sort((a, b) => (a === S.me.id ? -1 : b === S.me.id ? 1 : userName(a).localeCompare(userName(b))));
   return picker + (ids.map((id) => group(userName(id), sortTasks(byPerson[id]), '👤')).join('') || empty('👥', 'No open team tasks', 'Give someone a task: open a task and choose <b>Assigned to</b>, or type <b>&gt;name</b> in quick add.'));
+}
+
+// ---------------- manager dashboard ----------------
+let dash = null; // last answer from the server
+let dashKey = '';
+function loadDashboard(force) {
+  const key = `${ui.dashDays || 30}|${ui.dashTeam || ''}`;
+  if (!force && dash && dashKey === key) return;
+  dashKey = key;
+  tt.dashboard(ui.dashDays || 30, ui.dashTeam || '')
+    .then((d) => { dash = d; if (ui.view === 'dashboard') render(); })
+    .catch((e) => toast('⚠️ ' + e.message));
+}
+const ago = (iso) => {
+  if (!iso) return '—';
+  const days = Math.floor((new Date(T.dayKey()) - new Date(T.dayKey(iso))) / 86400000);
+  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : days + 'd ago';
+};
+const hrs = (m) => (m >= 60 ? (m / 60).toFixed(m >= 600 ? 0 : 1) + 'h' : m + 'm');
+const shortDay = (k) => T.fromDayKey(k).toLocaleDateString([], { day: 'numeric', month: 'short' });
+
+function viewDashboard() {
+  if (!has('team')) return empty('🔒', 'Managers only', 'Dashboards show the work of the people a manager looks after.');
+  loadDashboard();
+  ui.dashTab = ui.dashTab || 'overview';
+  const d = dash;
+  const seg = (k, v, label) => `<button class="${String(ui[k] || (k === 'dashDays' ? 30 : 'overview')) === String(v) ? 'on' : ''}" data-dash="${k}" data-v="${v}">${label}</button>`;
+  const teams = d ? d.teamsAvailable.filter(Boolean) : [];
+  const bar = `<div class="dash-filters">
+      <div class="segmented">${seg('dashTab', 'overview', 'Overview')}${seg('dashTab', 'people', 'People')}${seg('dashTab', 'teams', 'Teams')}${seg('dashTab', 'tasks', 'Tasks')}</div>
+      <div class="segmented">${seg('dashDays', 7, '7 days')}${seg('dashDays', 30, '30 days')}${seg('dashDays', 90, '90 days')}</div>
+      ${teams.length > 1 ? `<select id="dashTeam"><option value="">All teams</option>${teams.map((t) => `<option ${ui.dashTeam === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}
+      <button class="mini" data-dash="refresh" title="Refresh">↻</button>
+    </div>`;
+  if (!d) return bar + '<div class="muted" style="padding:30px">Loading…</div>';
+  const body = { overview: dashOverview, people: dashPeople, teams: dashTeams, tasks: dashTasks }[ui.dashTab](d);
+  return bar + body;
+}
+
+function dashOverview(d) {
+  const t = d.totals;
+  const tile = (label, value, sub = '', warn = false) => `<div class="kpi ${warn ? 'warn' : ''}"><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div><div class="kpi-sub">${sub}</div></div>`;
+  const tiles = `<div class="kpis">
+    ${tile('Open tasks', t.open, `${t.people} ${t.people === 1 ? 'person' : 'people'}`)}
+    ${tile(t.overdue ? '⚠️ Overdue' : 'Overdue', t.overdue, t.overdue ? 'need attention' : 'all on track ✓', t.overdue > 0)}
+    ${tile('Finished', t.done, `last ${d.days} days`)}
+    ${tile('Time logged', hrs(t.minutes), `last ${d.days} days`)}
+    ${tile('On time', t.onTime == null ? '–' : t.onTime + '%', 'of finished tasks with a due date')}
+  </div>`;
+  // tasks finished per day: one series, bars from a zero baseline
+  const max = Math.max(1, ...d.byDay.map((x) => x.done));
+  // drawn at roughly its real size so the text stays sharp and readable on phones too
+  const W = Math.max(280, Math.round(ui.chartW || 560)), H = 170, padL = 26, padB = 20, n = d.byDay.length;
+  const bw = (W - padL) / n;
+  const yTicks = [0, Math.ceil(max / 2), max].filter((v, i, a) => a.indexOf(v) === i);
+  const y = (v) => H - padB - (v / max) * (H - padB - 8);
+  const labelEvery = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W - padL) / 64)))); // about one label per 64px
+  const showLabel = (i) => i % labelEvery === 0 && (i === n - 1 || n - 1 - i >= labelEvery / 2 || i === 0) || (i === n - 1 && (n - 1) % labelEvery >= labelEvery / 2);
+  const bars = d.byDay.map((x, i) => {
+    const h = H - padB - y(x.done);
+    const bx = padL + i * bw + Math.max(1, bw * 0.15);
+    const w = Math.max(2, bw * 0.7);
+    return `<g class="bar-hit" data-tip="${esc(shortDay(x.day))}: ${x.done} finished"><rect x="${padL + i * bw}" y="0" width="${bw}" height="${H - padB}" fill="transparent"/>
+      ${x.done ? `<path d="M${bx},${H - padB} v${-(h - 4)} q0,-4 4,-4 h${w - 8} q4,0 4,4 v${h - 4} z" class="bar"/>` : ''}</g>
+      ${showLabel(i) ? `<text x="${i === n - 1 ? W - 1 : i === 0 ? padL : padL + i * bw + bw / 2}" y="${H - 5}" class="ax" text-anchor="${i === n - 1 ? 'end' : i === 0 ? 'start' : 'middle'}">${esc(shortDay(x.day))}</text>` : ''}`;
+  }).join('');
+  const grid = yTicks.map((v) => `<line x1="${padL}" x2="${W}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${padL - 6}" y="${y(v) + 4}" class="ax" text-anchor="end">${v}</text>`).join('');
+  const chart = `<div class="panel"><h3>✅ Tasks finished per day</h3>
+    <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tasks finished per day, last ${d.days} days">${grid}${bars}</svg>
+    <details class="as-table"><summary>Show as a table</summary><table class="ts-table"><thead><tr><th>Day</th><th>Finished</th></tr></thead><tbody>${d.byDay.slice().reverse().map((x) => `<tr><td>${esc(shortDay(x.day))}</td><td>${x.done}</td></tr>`).join('')}</tbody></table></details></div>`;
+  // workload: open tasks per person, overdue named in text
+  const people = d.people.slice().sort((a, b) => b.open - a.open).slice(0, 12);
+  const pmax = Math.max(1, ...people.map((p) => p.open));
+  const load = `<div class="panel"><h3>📦 Open work by person</h3>${people.length ? people.map((p) => `
+      <div class="hbar" data-dash="person" data-v="${p.id}" title="Show ${esc(p.name)}'s tasks">
+        <span class="hbar-name">${esc(p.name)}</span>
+        <span class="hbar-track"><span class="hbar-fill" style="width:${(p.open / pmax) * 100}%"></span></span>
+        <span class="hbar-val">${p.open}${p.overdue ? ` <span class="od">⚠️ ${p.overdue} overdue</span>` : ''}</span>
+      </div>`).join('') : '<div class="muted">No one to show yet.</div>'}</div>`;
+  return tiles + `<div class="dash-grid">${chart}${load}</div>`;
+}
+
+function sortRows(rows, key, dir) {
+  return rows.slice().sort((a, b) => {
+    const x = a[key], y = b[key];
+    const c = typeof x === 'number' || typeof y === 'number' ? (x ?? -1) - (y ?? -1) : String(x || '').localeCompare(String(y || ''));
+    return dir === 'asc' ? c : -c;
+  });
+}
+function th(table, key, label) {
+  const s = ui['sort_' + table] || {};
+  return `<th class="sortable" data-sort="${table}" data-key="${key}">${label}${s.key === key ? (s.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`;
+}
+
+function dashPeople(d) {
+  const s = ui.sort_people || { key: 'overdue', dir: 'desc' };
+  const rows = sortRows(d.people, s.key, s.dir);
+  if (!rows.length) return empty('👥', 'No people yet', 'Ask the administrator to add people to your team.');
+  return `<div class="panel"><div class="table-wrap"><table class="ts-table dash-table"><thead><tr>
+      ${th('people', 'name', 'Person')}${th('people', 'team', 'Team')}${th('people', 'open', 'Open')}${th('people', 'inProgress', 'In progress')}${th('people', 'overdue', 'Overdue')}${th('people', 'dueToday', 'Due today')}${th('people', 'openSubtasks', 'Open subtasks')}${th('people', 'done', `Finished (${d.days}d)`)}${th('people', 'onTime', 'On time')}${th('people', 'minutes', 'Time logged')}${th('people', 'timesheetDays', 'Timesheet days')}${th('people', 'lastActive', 'Last active')}
+    </tr></thead><tbody>${rows.map((p) => `<tr class="clickable" data-dash="person" data-v="${p.id}">
+      <td><b>${esc(p.name)}</b>${p.role !== 'member' ? ` <span class="chip">${esc(p.roleName || p.role)}</span>` : ''}</td><td>${esc(p.team || '—')}</td>
+      <td>${p.open}</td><td>${p.inProgress}</td><td>${p.overdue ? `<span class="od">⚠️ ${p.overdue}</span>` : '0'}</td><td>${p.dueToday}</td><td>${p.openSubtasks}</td>
+      <td>${p.done}</td><td>${p.onTime == null ? '–' : p.onTime + '%'}</td><td>${hrs(p.minutes)}</td>
+      <td>${p.timesheetDays}/${d.workdays}${p.timesheetDays < d.workdays ? '' : ' ✓'}</td>
+      <td title="${p.lastActive ? esc(new Date(p.lastActive).toLocaleString()) : ''}">${ago(p.lastActive)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="muted" style="font-size:12px;margin-top:8px">Click a person to see their open tasks. Timesheet = working days (Mon–Fri) they marked their timesheet as updated.</div></div>`;
+}
+
+function dashTeams(d) {
+  const s = ui.sort_teams || { key: 'open', dir: 'desc' };
+  const rows = sortRows(d.teams, s.key, s.dir);
+  const max = Math.max(1, ...rows.map((r) => r.done));
+  return `<div class="panel"><div class="table-wrap"><table class="ts-table dash-table"><thead><tr>
+      ${th('teams', 'team', 'Team')}${th('teams', 'people', 'People')}${th('teams', 'open', 'Open')}${th('teams', 'overdue', 'Overdue')}${th('teams', 'done', `Finished (${d.days}d)`)}${th('teams', 'minutes', 'Time logged')}
+    </tr></thead><tbody>${rows.map((r) => `<tr class="${r.team !== 'No team' ? 'clickable' : ''}" ${r.team !== 'No team' && d.teamsAvailable.length > 1 ? `data-dash="team" data-v="${esc(r.team)}"` : ''}>
+      <td><b>${esc(r.team)}</b></td><td>${r.people}</td><td>${r.open}</td><td>${r.overdue ? `<span class="od">⚠️ ${r.overdue}</span>` : '0'}</td>
+      <td><span class="cell-bar"><span style="width:${(r.done / max) * 100}%"></span></span> ${r.done}</td><td>${hrs(r.minutes)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="muted" style="font-size:12px;margin-top:8px">The administrator sets each person's team in Users &amp; roles.</div></div>`;
+}
+
+function dashTasks(d) {
+  const s = ui.sort_tasks || { key: 'due', dir: 'asc' };
+  let rows = d.tasks;
+  if (ui.dashPerson) rows = rows.filter((t) => t.personId === ui.dashPerson);
+  if (ui.dashStatus === 'overdue') rows = rows.filter((t) => t.overdue);
+  else if (ui.dashStatus) rows = rows.filter((t) => t.status === ui.dashStatus);
+  rows = sortRows(rows.map((t) => ({ ...t, due: t.due || '9999' })), s.key, s.dir);
+  const people = [...new Map(d.tasks.map((t) => [t.personId, t.person])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const STATUS = { todo: 'To do', doing: '▶ In progress' };
+  return `<div class="row" style="margin-bottom:10px">
+      <select id="dashPerson"><option value="">Everyone</option>${people.map(([id, nm]) => `<option value="${id}" ${ui.dashPerson === id ? 'selected' : ''}>${esc(nm)}</option>`).join('')}</select>
+      <select id="dashStatus"><option value="">Any status</option><option value="overdue" ${ui.dashStatus === 'overdue' ? 'selected' : ''}>⚠️ Overdue</option><option value="todo" ${ui.dashStatus === 'todo' ? 'selected' : ''}>To do</option><option value="doing" ${ui.dashStatus === 'doing' ? 'selected' : ''}>In progress</option></select>
+      <span class="muted" style="font-size:13px">${rows.length} open ${rows.length === 1 ? 'task' : 'tasks'}</span></div>
+    <div class="panel">${rows.length ? `<div class="table-wrap"><table class="ts-table dash-table"><thead><tr>
+      ${th('tasks', 'title', 'Task')}${th('tasks', 'person', 'Person')}${th('tasks', 'team', 'Team')}${th('tasks', 'status', 'Status')}${th('tasks', 'priority', 'Priority')}${th('tasks', 'due', 'Due')}${th('tasks', 'ageDays', 'Age')}${th('tasks', 'minutes', 'Time')}<th>Steps</th>
+    </tr></thead><tbody>${rows.map((t) => `<tr class="clickable" data-id="${t.id}" data-act="open">
+      <td><b>${esc(t.title)}</b>${t.ticket ? ` <span class="chip ticket">🎫 ${esc(t.ticket)}</span>` : ''}${t.recur ? ' 🔁' : ''}</td>
+      <td>${esc(t.person)}</td><td>${esc(t.team || '—')}</td><td>${STATUS[t.status] || esc(t.status)}</td><td><span class="chip ${t.priority}">${PRI_ICON[t.priority]} ${t.priority}</span></td>
+      <td>${t.due === '9999' ? '—' : t.overdue ? `<span class="od">⚠️ ${esc(T.fmtDue(t.due))}</span>` : esc(T.fmtDue(t.due))}</td>
+      <td>${t.ageDays}d</td><td>${t.minutes ? hrs(t.minutes) : '—'}</td><td>${t.subtasks[1] ? t.subtasks[0] + '/' + t.subtasks[1] : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">Nothing matches.</div>'}</div>`;
 }
 
 // ---------------- Windows app: sign in to a team server ----------------
@@ -515,40 +677,71 @@ function teamSignInPanel() {
 }
 
 let adminUsers = null;
+let adminRoles = null;
 async function loadUsers() {
-  if (!S.web || S.me.role !== 'admin') return;
+  if (!has('users')) return;
   try {
-    adminUsers = await tt.admin.users();
+    [adminUsers, adminRoles] = await Promise.all([tt.admin.users(), tt.admin.roles()]);
     const box = $('#usersTable');
     if (box) box.innerHTML = usersTable();
+    const rb = $('#rolesTable');
+    if (rb) rb.innerHTML = rolesTable();
+    const sel = $('#nuRole');
+    if (sel) { const v = sel.value; sel.innerHTML = roleOptions(v || 'member'); }
   } catch (e) {
     toast('⚠️ ' + e.message);
   }
 }
+const roleOptions = (sel) => (adminRoles || [{ id: 'member', name: 'Member' }, { id: 'manager', name: 'Manager' }, { id: 'admin', name: 'Administrator' }])
+  .map((r) => `<option value="${esc(r.id)}" ${r.id === sel ? 'selected' : ''}>${esc(r.name)}</option>`).join('');
+
 function usersTable() {
   if (!adminUsers) return '<div class="muted">Loading…</div>';
-  return `<table class="ts-table users-table"><thead><tr><th>Name</th><th>User name</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>${adminUsers.map((u) => `
-    <tr data-uid="${u.id}">
-      <td><input class="input" data-ufield="name" value="${esc(u.name)}" ${u.role === 'admin' ? 'disabled' : ''}/></td>
-      <td>${esc(u.username)}${u.mustChange ? ' <span class="chip" title="Has not set their own password yet">new</span>' : ''}</td>
-      <td>${u.role === 'admin' ? '<b>Administrator</b>' : `<select data-ufield="role"><option value="member" ${u.role === 'member' ? 'selected' : ''}>Member</option><option value="manager" ${u.role === 'manager' ? 'selected' : ''}>Manager</option></select>`}</td>
-      <td>${u.role === 'admin' ? 'Active' : `<label class="switch"><input type="checkbox" data-ufield="active" ${u.active ? 'checked' : ''}/><span></span></label>`}</td>
-      <td>${u.role === 'admin' ? '' : '<button class="mini" data-act="user-reset">🔑 Reset password</button>'}</td>
-    </tr>`).join('')}</tbody></table>`;
+  return `<div class="table-wrap"><table class="ts-table users-table"><thead><tr><th>Name</th><th>Team</th><th>User name</th><th>Role</th><th>Active</th><th></th></tr></thead><tbody>${adminUsers.map((u) => {
+    const me = u.id === S.me.id;
+    return `<tr data-uid="${u.id}">
+      <td><input class="input" data-ufield="name" value="${esc(u.name)}"/></td>
+      <td><input class="input" data-ufield="team" list="teamNames" value="${esc(u.team || '')}" placeholder="e.g. Payments" style="width:130px"/></td>
+      <td>${esc(u.username)}${me ? ' <span class="chip">you</span>' : ''}${u.mustChange ? ' <span class="chip" title="Has not set their own password yet">new</span>' : ''}</td>
+      <td><select data-ufield="role" ${me ? 'disabled title="Another administrator can change your role"' : ''}>${roleOptions(u.role)}</select></td>
+      <td>${me ? 'Yes' : `<label class="switch"><input type="checkbox" data-ufield="active" ${u.active ? 'checked' : ''}/><span></span></label>`}</td>
+      <td class="row-actions">${me ? '' : '<button class="mini" data-act="user-reset" title="Give a new temporary password">🔑 Reset</button><button class="mini danger" data-act="user-delete" title="Delete this user">🗑 Delete</button>'}</td>
+    </tr>`;
+  }).join('')}</tbody></table></div><datalist id="teamNames">${[...new Set(adminUsers.map((u) => u.team).filter(Boolean))].map((t) => `<option value="${esc(t)}">`).join('')}</datalist>`;
 }
+
+function rolesTable() {
+  if (!adminRoles) return '<div class="muted">Loading…</div>';
+  const count = (id) => (adminUsers || []).filter((u) => u.role === id).length;
+  const perms = Object.keys(PERM_INFO);
+  return `<div class="table-wrap"><table class="ts-table users-table"><thead><tr><th>Role</th>${perms.map((p) => `<th title="${esc(PERM_INFO[p][1])}">${esc(PERM_INFO[p][0])}</th>`).join('')}<th>People</th><th></th></tr></thead><tbody>${adminRoles.map((r) => `
+    <tr data-rid="${esc(r.id)}">
+      <td>${r.builtin ? `<b>${esc(r.name)}</b> <span class="chip">built-in</span>` : `<input class="input" data-rfield="name" value="${esc(r.name)}"/>`}</td>
+      ${perms.map((p) => `<td><label class="switch"><input type="checkbox" data-rperm="${p}" ${r.perms.includes(p) ? 'checked' : ''} ${r.id === 'admin' ? 'disabled' : ''}/><span></span></label></td>`).join('')}
+      <td>${count(r.id)}</td>
+      <td>${r.builtin ? '' : '<button class="mini danger" data-act="role-delete">🗑 Delete</button>'}</td>
+    </tr>`).join('')}</tbody></table></div>`;
+}
+
 function viewUsers() {
-  if (!S.web || S.me.role !== 'admin') return empty('🔒', 'Administrator only', 'Only the administrator can manage users.');
+  if (!has('users')) return empty('🔒', 'Administrators only', 'Only an administrator can manage users and roles.');
   return `<div class="panel"><h3>➕ Add a user</h3>
       <div class="row"><input id="nuEmail" class="input" type="email" placeholder="Email (this is their user name)" style="flex:2;min-width:200px"/>
         <input id="nuName" class="input" placeholder="Full name" style="flex:1;min-width:140px"/>
-        <select id="nuRole"><option value="member">Member</option><option value="manager">Manager</option></select>
+        <input id="nuTeam" class="input" list="teamNames" placeholder="Team, e.g. Payments" style="width:150px"/>
+        <select id="nuRole">${roleOptions('member')}</select>
         <select id="nuGender" title="Sets how Todo looks for this person; they can change it in Settings"><option value="">Gender: not set</option><option value="female">Female</option><option value="male">Male</option></select></div>
       <div class="row" style="margin-top:8px"><input id="nuPass" class="input" placeholder="Temporary password (8+ characters)" style="flex:1"/>
         <button class="btn ghost small" data-act="user-genpass">🎲 Generate</button><button class="btn small" data-act="user-add">Add user</button></div>
       <div class="muted" style="font-size:12px;margin-top:6px">Give them the address of this site, their email and the temporary password. They choose their own password when they first sign in.</div>
     </div>
     <div class="panel"><h3>👥 Users</h3><div id="usersTable">${usersTable()}</div>
-      <div class="muted" style="font-size:12px;margin-top:8px"><b>Member</b>: their own tasks, tasks given to them, and tasks they give to others. <b>Manager</b>: also sees and edits every task in the team. <b>Administrator</b>: everything, plus users and roles.</div>
+    </div>
+    <div class="panel"><h3>🎭 Roles</h3><div id="rolesTable">${rolesTable()}</div>
+      <div class="row" style="margin-top:10px"><input id="nrName" class="input" placeholder="New role, e.g. Team lead" style="flex:1;min-width:160px"/>
+        ${Object.keys(PERM_INFO).map((p) => `<label class="perm-check" title="${esc(PERM_INFO[p][1])}"><input type="checkbox" data-nrperm="${p}"/> ${esc(PERM_INFO[p][0])}</label>`).join('')}
+        <button class="btn small" data-act="role-add">Add role</button></div>
+      <div class="muted" style="font-size:12px;margin-top:8px"><b>Member</b>: sees only their own work (their tasks, tasks given to them, tasks they give to others), never other people's details. <b>Manager</b>: also sees, edits and gets dashboards for the people in their <b>team</b> (or everyone if the manager has no team). <b>Administrator</b>: everything, plus users and roles.</div>
     </div>`;
 }
 function genPassword() {
@@ -777,7 +970,7 @@ function viewSettings() {
   const themes = [['auto', 'Auto (Windows)'], ['light', 'Light'], ['dark', 'Dark'], ['ocean', 'Ocean']];
   themes.push(['sunset', lvl >= 6 ? 'Sunset' : 'Sunset 🔒 Lv 6'], ['forest', lvl >= 8 ? 'Forest' : 'Forest 🔒 Lv 8']);
   const account = S.web ? `<div class="panel"><h3>🔐 Account</h3>
-      <div class="field"><label>Signed in as<small>${esc(S.me.username)} · ${ROLE_NAMES[S.me.role]}${tt.web ? '' : ' · ' + esc((S.teamConn || {}).url || '')}</small></label><button class="btn ghost small" data-act="logout">${tt.web ? 'Sign out' : 'Disconnect'}</button></div>
+      <div class="field"><label>Signed in as<small>${esc(S.me.username)} · ${esc(roleLabel())}${tt.web ? '' : ' · ' + esc((S.teamConn || {}).url || '')}</small></label><button class="btn ghost small" data-act="logout">${tt.web ? 'Sign out' : 'Disconnect'}</button></div>
       <div class="field" style="display:block"><label>Change password</label>
         <div class="row"><input id="pwCur" class="input" type="password" placeholder="Current" autocomplete="current-password" style="flex:1"/><input id="pwNew" class="input" type="password" placeholder="New (8+ characters)" autocomplete="new-password" style="flex:1"/><button class="btn small" data-act="change-pass">Save</button></div></div>
       ${tt.web ? '<div class="field"><label>Phone & browser notifications<small>Reminders pop up while Task Tracker is open in a tab or installed app</small></label><button class="btn small" data-act="test-notify">Turn on</button></div>' : teamStatusRow()}
@@ -1157,6 +1350,22 @@ function bindStatic() {
     } else if (e.key === 'Escape') qa.blur();
   });
 
+  // chart hover readout (works with mouse, pen and touch)
+  const tip = document.createElement('div');
+  tip.className = 'chart-tip hidden';
+  document.body.appendChild(tip);
+  const showTip = (e) => {
+    const g = e.target.closest && e.target.closest('[data-tip]');
+    if (!g) return tip.classList.add('hidden');
+    tip.textContent = g.dataset.tip;
+    tip.classList.remove('hidden');
+    tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, e.clientX + 12) + 'px';
+    tip.style.top = e.clientY - 34 + 'px';
+  };
+  $('#content').addEventListener('pointermove', showTip);
+  $('#content').addEventListener('pointerdown', showTip);
+  $('#content').addEventListener('pointerleave', () => tip.classList.add('hidden'));
+
   // content clicks
   $('#content').addEventListener('click', onContentClick);
   $('#content').addEventListener('change', onSettingChange);
@@ -1219,6 +1428,23 @@ function bindStatic() {
 }
 
 async function onContentClick(e) {
+  const dz = e.target.closest('[data-dash]');
+  if (dz && ui.view === 'dashboard') {
+    const k = dz.dataset.dash, v = dz.dataset.v;
+    if (k === 'refresh') return loadDashboard(true);
+    if (k === 'person') { ui.dashPerson = v; ui.dashStatus = ''; ui.dashTab = 'tasks'; return render(); }
+    if (k === 'team') { ui.dashTeam = v; ui.dashTab = 'people'; loadDashboard(); return render(); }
+    ui[k] = k === 'dashDays' ? Number(v) : v;
+    if (k === 'dashDays') loadDashboard();
+    return render();
+  }
+  const so = e.target.closest('[data-sort]');
+  if (so) {
+    const key = 'sort_' + so.dataset.sort;
+    const cur = ui[key] || {};
+    ui[key] = { key: so.dataset.key, dir: cur.key === so.dataset.key && cur.dir === 'desc' ? 'asc' : 'desc' };
+    return render();
+  }
   const el = e.target.closest('[data-act]');
   if (!el) {
     const row = e.target.closest('.task[data-id]');
@@ -1282,9 +1508,45 @@ async function onContentClick(e) {
     case 'user-genpass': $('#nuPass').value = genPassword(); return;
     case 'user-add': {
       try {
-        const u = await tt.admin.create({ username: $('#nuEmail').value.trim(), name: $('#nuName').value.trim(), role: $('#nuRole').value, gender: $('#nuGender').value, password: $('#nuPass').value });
+        const u = await tt.admin.create({ username: $('#nuEmail').value.trim(), name: $('#nuName').value.trim(), role: $('#nuRole').value, team: $('#nuTeam').value.trim(), gender: $('#nuGender').value, password: $('#nuPass').value });
         toast(`👤 Added ${u.name}. Share their temporary password with them.`);
         $('#nuEmail').value = $('#nuName').value = '';
+        return loadUsers();
+      } catch (err) {
+        return toast('⚠️ ' + err.message);
+      }
+    }
+    case 'user-delete': {
+      const uid = el.closest('[data-uid]').dataset.uid;
+      const u = (adminUsers || []).find((x) => x.id === uid);
+      if (!u || !confirm(`Delete ${u.name} (${u.username})?\n\nThis cannot be undone. Their sign-in and personal data (timesheet, time log, XP) are removed. Tasks they created move to you, and work given to them goes back to whoever created it.\n\nTo keep their history, switch "Active" off instead.`)) return;
+      try {
+        await tt.admin.remove(uid);
+        toast(`🗑 Deleted ${u.name}`);
+        return loadUsers();
+      } catch (err) {
+        return toast('⚠️ ' + err.message);
+      }
+    }
+    case 'role-add': {
+      const perms = [...document.querySelectorAll('[data-nrperm]')].filter((x) => x.checked).map((x) => x.dataset.nrperm);
+      try {
+        const r = await tt.admin.createRole({ name: $('#nrName').value.trim(), perms });
+        toast(`🎭 Added the role "${r.name}". Choose it for people in the Users list.`);
+        $('#nrName').value = '';
+        document.querySelectorAll('[data-nrperm]').forEach((x) => (x.checked = false));
+        return loadUsers();
+      } catch (err) {
+        return toast('⚠️ ' + err.message);
+      }
+    }
+    case 'role-delete': {
+      const rid = el.closest('[data-rid]').dataset.rid;
+      const r = (adminRoles || []).find((x) => x.id === rid);
+      if (!r || !confirm(`Delete the role "${r.name}"?`)) return;
+      try {
+        await tt.admin.deleteRole(rid);
+        toast(`🗑 Deleted the role "${r.name}"`);
         return loadUsers();
       } catch (err) {
         return toast('⚠️ ' + err.message);
@@ -1373,6 +1635,16 @@ async function onContentClick(e) {
 function onSettingChange(e) {
   const el = e.target;
   if (el.id === 'teamPerson') { ui.teamPerson = el.value; return render(); }
+  if (['dashTeam', 'dashPerson', 'dashStatus'].includes(el.id)) {
+    ui[el.id] = el.value;
+    if (el.id === 'dashTeam') { ui.dashPerson = ''; loadDashboard(); }
+    return render();
+  }
+  if ((el.dataset.rfield || el.dataset.rperm) && S.web) {
+    const rid = el.closest('[data-rid]').dataset.rid;
+    const patch = el.dataset.rfield ? { name: el.value } : { perms: [...el.closest('tr').querySelectorAll('[data-rperm]')].filter((x) => x.checked).map((x) => x.dataset.rperm) };
+    return tt.admin.updateRole(rid, patch).then((r) => { toast(`✅ Saved the role "${r.name}"`); loadUsers(); }).catch((err) => { toast('⚠️ ' + err.message); loadUsers(); });
+  }
   if (el.dataset.ufield && S.web) {
     const uid = el.closest('[data-uid]').dataset.uid;
     const f = el.dataset.ufield;
@@ -1754,3 +2026,11 @@ function loop() {
   parts = parts.filter((p) => p.y < cv.height + 20 && p.life > 0);
   raf = parts.length ? requestAnimationFrame(loop) : (cx.clearRect(0, 0, cv.width, cv.height), null);
 }
+
+// redraw the dashboard chart for the new width
+let dashResize = null;
+addEventListener('resize', () => {
+  if (ui.view !== 'dashboard') return;
+  clearTimeout(dashResize);
+  dashResize = setTimeout(render, 200);
+});

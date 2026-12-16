@@ -51,7 +51,8 @@ function nextTask(S) {
 function findUser(S, token) {
   const q = String(token || '').toLowerCase();
   if (!S.users || !q) return null;
-  return S.users.find((u) => u.username.toLowerCase() === q) || S.users.find((u) => u.username.toLowerCase().startsWith(q) || u.name.toLowerCase().startsWith(q)) || null;
+  const un = (u) => (u.username || '').toLowerCase();
+  return S.users.find((u) => un(u) === q) || S.users.find((u) => (un(u) && un(u).startsWith(q)) || u.name.toLowerCase().startsWith(q)) || null;
 }
 function userName(S, id) {
   const u = (S.users || []).find((x) => x.id === id);
@@ -200,6 +201,9 @@ export async function handleCommand(input, S, api) {
   if (S.users && (m = text.match(/^what(?:'s| is) (\S+) (?:working on|doing)$/))) {
     const u = findUser(S, m[1]);
     if (!u) return { text: `I don't know anyone called "${m[1]}".`, mood: 'worried', gesture: 'shrug' };
+    // privacy: only managers hear about the people they look after
+    const seesTeam = S.me && (S.me.perms || []).includes('team');
+    if (u.id !== S.me.id && (!seesTeam || !u.managed)) return { text: `Sorry, I keep everyone's work private. I can only tell you about your own tasks${seesTeam ? ' and the people you look after' : ''}. 🔒`, mood: 'calm', gesture: 'shrug' };
     const list = S.tasks.concat(S.teamTasks || []).filter((t) => t.status !== 'done' && (t.assigneeId || t.ownerId) === u.id);
     if (!list.length) return { text: `I can't see any open tasks for ${u.name}.`, gesture: 'shrug' };
     return { text: `${u.name} has ${list.length} open task${list.length === 1 ? '' : 's'}: ${list.slice(0, 4).map((t) => `"${t.title}"`).join(', ')}${list.length > 4 ? ' and more' : ''}.`, gesture: 'clipboard', mood: 'happy' };

@@ -7,7 +7,16 @@ const { DatabaseSync } = require('node:sqlite');
 const { defaultState, deepMerge } = require('../main/store.js');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const ROLES = ['admin', 'manager', 'member'];
+// Permissions a role can have:
+//   users: add, edit and delete users and roles      team: see, edit and get dashboards for the people they look after
+//   all:   look after everyone, whatever their team
+const PERMS = ['users', 'team', 'all'];
+const BUILTIN_ROLES = [
+  { id: 'admin', name: 'Administrator', perms: ['users', 'team', 'all'] },
+  { id: 'manager', name: 'Manager', perms: ['team'] },
+  { id: 'member', name: 'Member', perms: [] },
+];
+const ROLES = BUILTIN_ROLES.map((r) => r.id);
 const ADMIN_USERNAME = 'admin';
 const ADMIN_DEFAULT_PASSWORD = 'Admin';
 
@@ -29,6 +38,9 @@ function validatePassword(pw) {
   if (pw === ADMIN_DEFAULT_PASSWORD) throw new Error('Choose a password other than the default.');
 }
 
+const cleanPerms = (p) => PERMS.filter((x) => Array.isArray(p) && p.includes(x));
+const cleanTeam = (t) => String(t || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+
 class DB {
   constructor(file) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -49,13 +61,20 @@ class DB {
       CREATE INDEX IF NOT EXISTS tasks_owner ON tasks(owner_id);
       CREATE INDEX IF NOT EXISTS tasks_assignee ON tasks(assignee_id);
       CREATE TABLE IF NOT EXISTS userdata (user_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS roles (id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL COLLATE NOCASE, perms TEXT NOT NULL, builtin INTEGER NOT NULL DEFAULT 0);
     `);
+    for (const r of BUILTIN_ROLES) {
+      this.db.prepare('INSERT OR IGNORE INTO roles (id, name, perms, builtin) VALUES (?,?,?,1)').run(r.id, r.name, JSON.stringify(r.perms));
+    }
+    // added later: the team (department) a person belongs to, e.g. "Payments"
+    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'team'").get()) this.db.exec("ALTER TABLE users ADD COLUMN team TEXT NOT NULL DEFAULT ''");
     this.ensureAdmin();
   }
 
   // The built-in administrator. It starts with the password "Admin" and must change it at first sign-in.
   ensureAdmin() {
-    if (!this.userByName(ADMIN_USERNAME)) {
+    // only on a brand-new server: once people exist, a deleted "admin" account must not come back with the default password
+    if (!this.db.prepare('SELECT COUNT(*) AS n FROM users').get().n) {
       this.db.prepare('INSERT INTO users (id, username, name, password, role, must_change, active, created_at) VALUES (?,?,?,?,?,1,1,?)')
         .run(crypto.randomUUID(), ADMIN_USERNAME, 'Administrator', hashPassword(ADMIN_DEFAULT_PASSWORD), 'admin', new Date().toISOString());
     }
@@ -63,37 +82,111 @@ class DB {
 
   // ---------- users ----------
   publicUser(u) {
-    return u && { id: u.id, username: u.username, name: u.name, role: u.role, mustChange: !!u.must_change, active: !!u.active, createdAt: u.created_at };
+    return u && { id: u.id, username: u.username, name: u.name, role: u.role, team: u.team || '', mustChange: !!u.must_change, active: !!u.active, createdAt: u.created_at };
   }
   userById(id) { return this.db.prepare('SELECT * FROM users WHERE id = ?').get(id); }
   userByName(username) { return this.db.prepare('SELECT * FROM users WHERE username = ?').get(String(username || '').trim()); }
   listUsers() { return this.db.prepare('SELECT * FROM users ORDER BY role = \'admin\' DESC, name').all().map((u) => this.publicUser(u)); }
 
-  createUser({ username, name, password, role }) {
+  // ---------- roles ----------
+  listRoles() {
+    return this.db.prepare('SELECT * FROM roles ORDER BY builtin DESC, name').all().map((r) => ({ id: r.id, name: r.name, perms: JSON.parse(r.perms), builtin: !!r.builtin }));
+  }
+  role(id) { return this.listRoles().find((r) => r.id === id) || null; }
+  perms(u) { const r = u && this.role(u.role); return r ? r.perms : []; }
+  // active users who can manage users: there must always be at least one
+  adminCount(exceptId) {
+    return this.db.prepare('SELECT id, role FROM users WHERE active = 1').all().filter((u) => u.id !== exceptId && this.perms(u).includes('users')).length;
+  }
+  createRole({ name, perms }) {
+    name = String(name || '').trim().slice(0, 40);
+    if (!name) throw new Error('Give the role a name.');
+    if (this.db.prepare('SELECT 1 FROM roles WHERE name = ?').get(name)) throw new Error('A role with this name already exists.');
+    const id = 'r_' + crypto.randomUUID().slice(0, 8);
+    this.db.prepare('INSERT INTO roles (id, name, perms, builtin) VALUES (?,?,?,0)').run(id, name, JSON.stringify(cleanPerms(perms)));
+    return this.role(id);
+  }
+  updateRole(id, { name, perms }) {
+    const r = this.role(id);
+    if (!r) throw new Error('Role not found.');
+    if (r.id === 'admin') throw new Error('The Administrator role always has every permission.');
+    if (name !== undefined && r.builtin) throw new Error('Built-in roles keep their names.');
+    if (perms !== undefined) {
+      const next = cleanPerms(perms);
+      if (!next.includes('users') && r.perms.includes('users')) {
+        const left = this.db.prepare('SELECT id, role FROM users WHERE active = 1').all().filter((u) => u.role !== id && this.perms(u).includes('users')).length;
+        if (!left) throw new Error('Someone must still be able to manage users.');
+      }
+      this.db.prepare('UPDATE roles SET perms = ? WHERE id = ?').run(JSON.stringify(next), id);
+    }
+    if (name !== undefined) {
+      name = String(name).trim().slice(0, 40);
+      if (!name) throw new Error('Give the role a name.');
+      const clash = this.db.prepare('SELECT id FROM roles WHERE name = ?').get(name);
+      if (clash && clash.id !== id) throw new Error('A role with this name already exists.');
+      this.db.prepare('UPDATE roles SET name = ? WHERE id = ?').run(name, id);
+    }
+    return this.role(id);
+  }
+  deleteRole(id) {
+    const r = this.role(id);
+    if (!r) throw new Error('Role not found.');
+    if (r.builtin) throw new Error('Built-in roles cannot be deleted.');
+    const n = this.db.prepare('SELECT COUNT(*) AS n FROM users WHERE role = ?').get(id).n;
+    if (n) throw new Error(`${n} ${n === 1 ? 'person has' : 'people have'} this role. Give them another role first.`);
+    this.db.prepare('DELETE FROM roles WHERE id = ?').run(id);
+  }
+
+  createUser({ username, name, password, role, team }) {
     username = String(username || '').trim().toLowerCase();
     if (!EMAIL_RE.test(username)) throw new Error('The user name must be an email address.');
     if (this.userByName(username)) throw new Error('A user with this email already exists.');
-    if (!['manager', 'member'].includes(role)) throw new Error('Role must be manager or member.');
+    if (!this.role(role)) throw new Error('Choose a role.');
     if (typeof password !== 'string' || password.length < 8) throw new Error('Temporary password must be at least 8 characters.');
     const id = crypto.randomUUID();
-    this.db.prepare('INSERT INTO users (id, username, name, password, role, must_change, active, created_at) VALUES (?,?,?,?,?,1,1,?)')
-      .run(id, username, String(name || username.split('@')[0]).trim().slice(0, 80), hashPassword(password), role, new Date().toISOString());
+    this.db.prepare('INSERT INTO users (id, username, name, password, role, must_change, active, created_at, team) VALUES (?,?,?,?,?,1,1,?,?)')
+      .run(id, username, String(name || username.split('@')[0]).trim().slice(0, 80), hashPassword(password), role, new Date().toISOString(), cleanTeam(team));
     return this.publicUser(this.userById(id));
   }
 
-  updateUser(id, { name, role, active }) {
+  updateUser(id, { name, role, active, team }, byId) {
     const u = this.userById(id);
     if (!u) throw new Error('User not found.');
-    if (u.role === 'admin' && (role !== undefined && role !== 'admin' || active === false)) throw new Error('The administrator account cannot be changed or disabled.');
-    if (role !== undefined && u.role !== 'admin' && !['manager', 'member'].includes(role)) throw new Error('Role must be manager or member.');
+    if (role !== undefined && !this.role(role)) throw new Error('Choose a role.');
+    const losesAdmin = this.perms(u).includes('users') && ((role !== undefined && !this.role(role).perms.includes('users')) || active === false);
+    if (losesAdmin && id === byId) throw new Error('You cannot remove your own administrator rights. Ask another administrator.');
+    if (losesAdmin && !this.adminCount(id)) throw new Error('There must always be at least one active administrator.');
     this.db.prepare('UPDATE users SET name = ?, role = ?, active = ? WHERE id = ?').run(
       name !== undefined ? String(name).trim().slice(0, 80) || u.name : u.name,
       role !== undefined ? role : u.role,
       active !== undefined ? (active ? 1 : 0) : u.active,
       id,
     );
+    if (team !== undefined) this.db.prepare('UPDATE users SET team = ? WHERE id = ?').run(cleanTeam(team), id);
     if (active === false) this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
     return this.publicUser(this.userById(id));
+  }
+
+  // Removes a person. Their tasks stay: tasks they created move to the administrator who deletes them,
+  // and work given to them goes back to whoever created it.
+  deleteUser(id, byId) {
+    const u = this.userById(id);
+    if (!u) throw new Error('User not found.');
+    if (id === byId) throw new Error('You cannot delete your own account.');
+    if (this.perms(u).includes('users') && !this.adminCount(id)) throw new Error('There must always be at least one active administrator.');
+    this.transaction(() => {
+      for (const t of this.allTasks()) {
+        let changed = false;
+        if (t.ownerId === id) { t.ownerId = byId; changed = true; }
+        if (t.assigneeId === id) { t.assigneeId = null; changed = true; }
+        (t.subtasks || []).forEach((s) => { if (s.assigneeId === id) { s.assigneeId = null; changed = true; } });
+        if (changed) this.saveTask(t);
+      }
+      this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+      this.db.prepare('DELETE FROM userdata WHERE user_id = ?').run(id);
+      this.db.prepare('DELETE FROM users WHERE id = ?').run(id);
+    });
+    return u.name;
   }
 
   setPassword(id, password, mustChange) {
@@ -164,4 +257,4 @@ class DB {
   }
 }
 
-module.exports = { DB, ROLES, EMAIL_RE, ADMIN_USERNAME, ADMIN_DEFAULT_PASSWORD, hashPassword, checkPassword, validatePassword };
+module.exports = { DB, ROLES, PERMS, EMAIL_RE, ADMIN_USERNAME, ADMIN_DEFAULT_PASSWORD, hashPassword, checkPassword, validatePassword };

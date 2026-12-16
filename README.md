@@ -35,6 +35,15 @@ In the Windows app open **Settings → 👥 Team server**, enter the server addr
 - Plain `http://` addresses are only accepted for this PC or a private network; use `https://` for anything on the internet.
 - If the server can't be reached, the app shows the last copy of the team's tasks; changes need a connection.
 
+### Privacy, roles and dashboards
+
+- **Members** see only their own work: their tasks, tasks given to them, and tasks they give to others. On a shared task they only see their own subtasks. Of other people they see just the name (to assign work), never emails, roles, teams, tasks or time. Todo answers the same way.
+- **Managers** see, edit and get the **📈 Dashboard** for the people in their **team** (set by an administrator in Users & roles). A manager with no team looks after everyone.
+- **Administrators** manage users and roles. There can be several; there is always at least one, and nobody can remove their own administrator rights or delete themselves.
+- **Roles**: Administrator, Manager and Member are built in. Administrators can add their own roles (for example *Team lead* or *HR admin*) and choose what each can do: *Manage users and roles*, *See the team's work* (with dashboards), and *Everyone, not just their team*.
+- **Deleting a user** removes their sign-in and personal data. Tasks they created move to the administrator who deleted them; work given to them goes back to its creator. To keep their history, switch them off instead.
+- **Dashboard**: Overview (open, overdue, finished, time logged, on-time rate, tasks finished per day, open work by person), People, Teams and Tasks, for the last 7, 30 or 90 days. Click a person to see their open tasks; click column titles to sort.
+
 ## Put it online (GitHub + hosting)
 
 GitHub stores the code; GitHub Pages alone cannot run the server (it only hosts static files), so the server needs a host:
