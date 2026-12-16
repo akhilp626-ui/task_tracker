@@ -48,6 +48,7 @@
     const es = new EventSource('/api/stream');
     es.addEventListener('changed', refreshSoon);
     es.addEventListener('users', refreshSoon);
+    ['focus', 'challenges'].forEach((k) => es.addEventListener(k, () => emit('event', { type: 'team-' + k }, true)));
     es.addEventListener('alert', (e) => {
       const alert = JSON.parse(e.data);
       browserNotify(alert);
@@ -80,6 +81,7 @@
         return;
       }
       case 'open': return window.tt.openTracker(a.id ? null : 'today', a.id);
+      case 'open-view': return window.tt.openTracker(a.view || 'today');
     }
   }
 
@@ -164,6 +166,7 @@
     logout: async () => { await call('POST', '/api/logout', {}); location.href = '/login'; },
     changePassword: (current, next) => call('POST', '/api/password', { current, next }),
     updateProfile: (p) => call('PATCH', '/api/me', p),
+    api: (method, path, body) => call(method, path, body),
     dashboard: (days, team) => call('GET', `/api/dashboard?days=${encodeURIComponent(days || 30)}&team=${encodeURIComponent(team || '')}`),
     admin: {
       users: () => call('GET', '/api/admin/users'),

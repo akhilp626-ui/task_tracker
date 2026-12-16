@@ -164,5 +164,64 @@
     return null;
   }
 
-  return { weeklyRecap, recapText, suggestions, keyOf, sla, OUTFITS, unlockedOutfits, outfitFor, DAY_NAMES };
+  // ---------- tasks from an email ----------
+  // Finds requests in pasted email text ("Can you send… by Friday?"). Runs on the user's device only.
+  const ASK = /\b(can you|could you|would you|will you|please|kindly|pls|need you to|i need|we need|action( item)?s?:|todo:|to do:|make sure|don't forget|do not forget|remember to|follow up|follow-up|by (mon|tue|wed|thu|fri|sat|sun|today|tomorrow|eod|cob|end of)|asap|urgent|deadline|due)\b/i;
+  const LEAD = /^(hi|hello|dear|thanks|thank you|regards|best|cheers)\b/i;
+  function emailTasks(text, now = new Date()) {
+    let P = null;
+    P = typeof require === 'function' ? require('./parse.js') : self.TTParse;
+    const raw = String(text || '').slice(0, 20000).replace(/\r/g, '');
+    // drop quoted replies and signatures
+    const body = raw.split(/\n(?:-{2,}\s*\n|_{5,}|on .{5,80} wrote:|from: .+\nsent: )/i)[0];
+    const subject = (body.match(/^subject:\s*(.+)$/im) || [])[1] || '';
+    const from = (body.match(/^from:\s*(.+)$/im) || [])[1] || '';
+    const lines = body.split('\n').filter((l) => !/^(from|to|cc|sent|date|subject):/i.test(l.trim()) && !/^>/.test(l.trim()));
+    const sentences = lines.join('\n').split(/(?<=[.?!])\s+|\n+/).map((x) => x.replace(/^[\s•*\-–\d.)]+/, '').trim()).filter((x) => x.length > 6 && x.length < 300);
+    const out = [];
+    const seen = new Set();
+    for (const sentence of sentences) {
+      if (!ASK.test(sentence) || LEAD.test(sentence)) continue;
+      // "It is urgent." on its own raises the task before it
+      if (/^(it'?s|it is|this is|that is)?\s*(very |really )?(urgent|asap|critical)[.!]*$/i.test(sentence)) {
+        if (out.length) out[out.length - 1].priority = 'high';
+        continue;
+      }
+      const parsed = P.parseQuickAdd(sentence.replace(/\?+$/, ''), now);
+      let title = parsed.title
+        .replace(/^(hi|hello)\b[^,]*,\s*/i, '')
+        .replace(/^(also|and|so|then|finally),?\s+/i, '')
+        .replace(/^(so\s+)?(can|could|would|will) you( please)?\s+/i, '')
+        .replace(/^(please|kindly|pls)\s+/i, '')
+        .replace(/^(i|we) need (you )?to\s+/i, '')
+        .replace(/^(i|we) need\s+/i, 'Get ')
+        .replace(/^need you to\s+/i, '')
+        .replace(/^(action( item)?s?|todo|to do):\s*/i, '')
+        .replace(/^(make sure|remember to|don't forget to|do not forget to)\s+/i, '')
+        .replace(/\s*\b(asap|urgently|please)\b\s*/gi, ' ')
+        .replace(/[\s,;:.!?]+$/, '')
+        .replace(/\s+\b(for|by|on|at|before|until|till|in|the)$/i, '')
+        .replace(/[\s,;:.!?]+$/, '')
+        .trim();
+      if (title.length < 4) continue;
+      title = title.charAt(0).toUpperCase() + title.slice(1);
+      const k = title.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({
+        title: title.slice(0, 160),
+        due: parsed.due,
+        priority: /\b(asap|urgent|immediately|critical|p1|sev ?1)\b/i.test(sentence) ? 'high' : parsed.priority,
+        ticket: parsed.ticket,
+        why: sentence.slice(0, 200),
+        source: 'email',
+        key: 'mail:' + k,
+      });
+    }
+    // nothing obvious: offer the subject as a follow-up
+    if (!out.length && subject) out.push({ title: 'Reply: ' + subject.replace(/^(re|fw|fwd):\s*/gi, '').slice(0, 140), due: null, priority: 'medium', why: from ? 'Email from ' + from : 'Email', source: 'email', key: 'mail:subject' });
+    return out.slice(0, 12);
+  }
+
+  return { weeklyRecap, recapText, suggestions, keyOf, sla, OUTFITS, unlockedOutfits, outfitFor, emailTasks, DAY_NAMES };
 });

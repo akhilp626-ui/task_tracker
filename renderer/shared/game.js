@@ -41,6 +41,10 @@
     { id: 'timesheet_hero', icon: '🕒', name: 'Timesheet Hero', desc: 'Update your timesheet on time 5 days in a row' },
     { id: 'level_5', icon: '⭐', name: 'Rising Star', desc: 'Reach level 5' },
     { id: 'level_10', icon: '🏆', name: 'Champion', desc: 'Reach level 10' },
+    { id: 'appreciated', icon: '👏', name: 'Most Appreciated', desc: 'Receive 5 kudos from your team' },
+    { id: 'team_player', icon: '🤝', name: 'Team Player', desc: 'Win a team challenge' },
+    { id: 'standup_star', icon: '📣', name: 'Stand-up Star', desc: 'Post 5 stand-ups' },
+    { id: 'sla_keeper', icon: '⏱️', name: 'SLA Keeper', desc: 'Close 5 tickets before their SLA' },
   ];
 
   // Props for Todo unlocked by level

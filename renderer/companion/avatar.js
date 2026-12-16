@@ -288,6 +288,54 @@ function buildProp(id, r) {
       sp.position.set(Math.sin(a) * r * 0.4, r * 0.2, Math.cos(a) * r * 0.4);
       g.add(sp);
     }
+  } else if (id === 'cap') {
+    const dome = withOutline(new THREE.Mesh(new THREE.SphereGeometry(r * 0.62, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), toon(0x3b82f6)));
+    dome.position.y = -r * 0.05;
+    const brim = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.5, r * 0.5, r * 0.05, 24, 1, false, -Math.PI / 2, Math.PI), toon(0x1e3a8a)));
+    brim.position.set(0, -r * 0.03, r * 0.38);
+    brim.scale.z = 1.1;
+    const button = new THREE.Mesh(new THREE.SphereGeometry(r * 0.07, 10, 8), toon(0xffffff));
+    button.position.y = r * 0.57;
+    g.add(dome, brim, button);
+  } else if (id === 'wizard_hat') {
+    const cone = withOutline(new THREE.Mesh(new THREE.ConeGeometry(r * 0.5, r * 1.3, 24), toon(0x4c1d95)));
+    cone.position.y = r * 0.55;
+    cone.rotation.z = 0.18;
+    const rim = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.85, r * 0.85, r * 0.06, 28), toon(0x4c1d95)));
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.51, r * 0.51, r * 0.1, 24), toon(0xfacc15));
+    band.position.y = r * 0.03;
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(r * 0.12), toon(0xfacc15));
+    star.position.set(r * 0.16, r * 0.6, r * 0.38);
+    g.add(cone, rim, band, star);
+  } else if (id === 'flower') {
+    const center = new THREE.Mesh(new THREE.SphereGeometry(r * 0.08, 10, 8), toon(0xfacc15));
+    g.add(center);
+    for (let i = 0; i < 6; i++) {
+      const petal = withOutline(new THREE.Mesh(new THREE.SphereGeometry(r * 0.09, 10, 8), toon(0xff8fc7)));
+      const a = (i / 6) * Math.PI * 2;
+      petal.position.set(Math.cos(a) * r * 0.13, Math.sin(a) * r * 0.13, 0);
+      petal.scale.set(1, 1, 0.5);
+      g.add(petal);
+    }
+    g.position.set(r * 0.55, -r * 0.05, r * 0.45);
+    g.rotation.y = 0.6;
+  } else if (id === 'santa_hat') {
+    const cone = withOutline(new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, r * 1.0, 24), toon(0xdc2626)));
+    cone.position.set(0, r * 0.42, -r * 0.05);
+    cone.rotation.z = -0.5;
+    const trim = withOutline(new THREE.Mesh(new THREE.TorusGeometry(r * 0.55, r * 0.12, 10, 28), toon(0xffffff)));
+    trim.rotation.x = Math.PI / 2;
+    const pom = new THREE.Mesh(new THREE.SphereGeometry(r * 0.14, 12, 10), toon(0xffffff));
+    pom.position.set(r * 0.45, r * 0.78, -r * 0.05);
+    g.add(cone, trim, pom);
+  } else if (id === 'marigold') {
+    // a garland of marigolds around the neck
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const f = new THREE.Mesh(new THREE.SphereGeometry(r * 0.11, 10, 8), toon(i % 2 ? 0xf59e0b : 0xf97316));
+      f.position.set(Math.sin(a) * r * 0.55, -r * 1.25 - Math.max(0, Math.cos(a)) * r * 0.25, Math.cos(a) * r * 0.45);
+      g.add(f);
+    }
   } else if (id === 'clipboard') {
     const board = withOutline(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.26, 0.015), toon(0xc58b4a)));
     const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.21), flat(0xffffff));

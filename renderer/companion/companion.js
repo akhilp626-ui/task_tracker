@@ -76,12 +76,9 @@ async function loadAvatar() {
   avatar.setProp(propForLevel());
 }
 
+// what Todo wears: chosen in the wardrobe, a seasonal outfit, or the best one unlocked
 function propForLevel() {
-  const lvl = G.levelFromXp(S.game.xp);
-  if (lvl >= 10) return 'crown';
-  if (lvl >= 4) return 'party_hat';
-  if (lvl >= 2) return 'headphones';
-  return null;
+  return window.TTInsights.outfitFor(S);
 }
 
 // ---------------- behaviour state ----------------

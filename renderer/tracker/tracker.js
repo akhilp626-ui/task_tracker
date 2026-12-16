@@ -24,6 +24,7 @@ const VIEWS = {
   insights: ['Insights', () => 'How you are doing'],
   badges: ['Badges', () => 'Your trophy shelf'],
   settings: ['Settings', () => 'Make it yours'],
+  suggest: ['Suggestions', () => 'Tasks from your calendar and email, and tips from your habits'],
   profile: ['My profile', () => (S.web ? 'How your team sees you' : 'About you')],
   assigned: ['Assigned to me', () => 'Tasks and subtasks other people gave you'],
   team: ['Team', () => 'What everyone is working on'],
@@ -324,8 +325,8 @@ function render() {
   const c = $('#content');
   const scroll = c.scrollTop;
   const fn = {
-    today: viewToday, upcoming: viewUpcoming, all: viewAll, completed: viewCompleted, recurring: viewRecurring, board: viewBoard,
-    planner: viewPlanner, tickets: viewTickets, profile: viewProfile, dashboard: viewDashboard, timesheet: viewTimesheet, assigned: viewAssigned, team: viewTeam, users: viewUsers, insights: viewInsights, badges: viewBadges, settings: viewSettings,
+    today: () => funTodayTop() + viewToday(), suggest: viewSuggest, upcoming: viewUpcoming, all: viewAll, completed: viewCompleted, recurring: viewRecurring, board: viewBoard,
+    planner: viewPlanner, tickets: viewTickets, profile: viewProfile, dashboard: viewDashboard, timesheet: () => recapPanel() + viewTimesheet(), assigned: viewAssigned, team: viewTeam, users: viewUsers, insights: viewInsights, badges: () => viewBadges() + wardrobePanel(), settings: viewSettings,
   }[ui.view];
   c.innerHTML = fn();
   // the chart is drawn at the width of its panel so labels stay readable; measure once and redraw if needed
@@ -393,6 +394,7 @@ function viewProfile() {
         ${pf('title', 'Job title', 'maxlength="60" placeholder="e.g. Payments engineer"')}
         ${S.web ? pf('phone', 'Phone', 'maxlength="30" inputmode="tel" placeholder="+91 98765 43210"', '(your manager can see it)') : ''}
         <label class="fg"><span>You are <small>(Todo's look and voice)</small></span><select data-set="profile.gender">${[['', 'Prefer not to say'], ['female', 'Female'], ['male', 'Male']].map(([v, l]) => `<option value="${v}" ${v === ((S.settings.profile || {}).gender || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        ${S.web ? `<label class="fg"><span>Show me in the focus room</span><label class="switch"><input type="checkbox" data-set="profile.shareFocus" ${(S.settings.profile || {}).shareFocus !== false ? 'checked' : ''}/><span></span></label></label>` : ''}
         <label class="fg wide"><span>Status</span><input class="input" data-prof="status" value="${esc(status)}" maxlength="60" placeholder="What are you up to?"/></label>
         <label class="fg wide" style="grid-column:1/-1"><span>About me</span><textarea class="input" data-prof="about" rows="3" maxlength="300" placeholder="What you work on, how people can best reach you…">${esc(p.about || '')}</textarea></label>
       </div>
@@ -426,6 +428,9 @@ function taskRow(t) {
   const mins = minutesForTask(t.id);
   const meta = [];
   if (t.ticket && t.ticket.number) meta.push(ticketChip(t));
+  if (t.ticket && t.ticket.slaDue) meta.push(slaChip(t));
+  const kb = kudosBits(t);
+  if (kb) meta.push(kb);
   if (S.web) {
     if (t.assigneeId && t.assigneeId !== S.me.id) meta.push(`<span class="chip person">${esc(userAvatar(t.assigneeId))} ${esc(userName(t.assigneeId))}</span>`);
     if (t.ownerId && t.ownerId !== S.me.id) meta.push(`<span class="chip person">📥 from ${esc(userName(t.ownerId))}</span>`);
@@ -519,7 +524,7 @@ function cardHtml(t, inPlanner) {
   return `<div class="card p-${t.priority}" draggable="true" data-id="${t.id}">
     <div class="task-title" data-act="open">${esc(t.title)}</div>
     <div class="task-meta">
-      ${ticketChip(t)}
+      ${ticketChip(t)}${t.ticket && t.ticket.slaDue ? slaChip(t) : ''}
       ${t.due ? `<span class="chip ${T.isOverdue(t, now) ? 'overdue' : ''}" title="${esc(T.fmtDue(t.due, now))}">${esc(inPlanner ? new Date(t.due).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : T.fmtDue(t.due, now))}</span>` : ''}
       ${t.recur ? '<span class="chip accent">🔁</span>' : ''}
       ${subs ? `<span class="chip">${t.subtasks.filter((s) => s.done).length}/${subs}</span>` : ''}
@@ -542,6 +547,7 @@ function viewPlanner() {
   const start = T.startOfWeek(new Date());
   const todayKey = T.dayKey();
   const open = openTasks().filter(passesFilters);
+  plannerCalendarLoad(start);
   let html = '<div class="planner">';
   for (let i = 0; i < 7; i++) {
     const d = T.addDays(start, i);
@@ -549,7 +555,7 @@ function viewPlanner() {
     const list = sortTasks(open.filter((t) => t.due && T.dayKey(t.due) === k));
     html += `<div class="day-col ${k === todayKey ? 'today' : ''}" data-drop-day="${k}">
       <h4>${d.toLocaleDateString([], { weekday: 'short' })} <small>${d.getDate()}</small></h4>
-      ${list.map((t) => cardHtml(t, true)).join('')}</div>`;
+      ${calBlocks(k)}${list.map((t) => cardHtml(t, true)).join('')}</div>`;
   }
   html += '</div>';
   const unscheduled = sortTasks(open.filter((t) => !t.due));
@@ -584,7 +590,12 @@ function viewTeam() {
   const picker = `<div class="row" style="margin:6px 0 4px"><select id="teamPerson">${userOptions(ui.teamPerson, 'Everyone')}</select>
     <span class="muted" style="font-size:12px">${!has('team') ? 'Only your own work is shown: tasks you gave to others, and tasks you share a subtask on.' : 'You see the work of the people you look after.'} Assign with <b>&gt;name</b> in quick add.</span></div>`;
   const ids = Object.keys(byPerson).sort((a, b) => (a === S.me.id ? -1 : b === S.me.id ? 1 : userName(a).localeCompare(userName(b))));
-  return picker + (ids.map((id) => group(userName(id), sortTasks(byPerson[id]), '👤')).join('') || empty('👥', 'No open team tasks', 'Give someone a task: open a task and choose <b>Assigned to</b>, or type <b>&gt;name</b> in quick add.'));
+  // finished by others in the last 7 days: say great job with kudos
+  const weekAgo = T.dayKey(T.addDays(new Date(), -7));
+  const finished = allTasks().filter((t) => t.status === 'done' && t.completedAt && T.dayKey(t.completedAt) >= weekAgo && (t.assigneeId || t.ownerId) !== S.me.id && (!ui.teamPerson || (t.assigneeId || t.ownerId) === ui.teamPerson))
+    .sort((a, b) => b.completedAt.localeCompare(a.completedAt)).slice(0, 30);
+  return picker + (ids.map((id) => group(userName(id), sortTasks(byPerson[id]), '👤')).join('') || empty('👥', 'No open team tasks', 'Give someone a task: open a task and choose <b>Assigned to</b>, or type <b>&gt;name</b> in quick add.')) +
+    group('Finished this week · give kudos', finished, '👏');
 }
 
 // ---------------- manager dashboard ----------------
@@ -614,11 +625,14 @@ function viewDashboard() {
   const seg = (k, v, label) => `<button class="${String(ui[k] || (k === 'dashDays' ? 30 : 'overview')) === String(v) ? 'on' : ''}" data-dash="${k}" data-v="${v}">${label}</button>`;
   const teams = d ? d.teamsAvailable.filter(Boolean) : [];
   const bar = `<div class="dash-filters">
-      <div class="segmented">${seg('dashTab', 'overview', 'Overview')}${seg('dashTab', 'people', 'People')}${seg('dashTab', 'teams', 'Teams')}${seg('dashTab', 'tasks', 'Tasks')}</div>
+      <div class="segmented">${seg('dashTab', 'overview', 'Overview')}${seg('dashTab', 'people', 'People')}${seg('dashTab', 'teams', 'Teams')}${seg('dashTab', 'tasks', 'Tasks')}${seg('dashTab', 'standups', 'Stand-ups')}${seg('dashTab', 'mood', 'Mood')}${seg('dashTab', 'challenges', 'Challenges')}</div>
       <div class="segmented">${seg('dashDays', 7, '7 days')}${seg('dashDays', 30, '30 days')}${seg('dashDays', 90, '90 days')}</div>
       ${teams.length > 1 ? `<select id="dashTeam"><option value="">All teams</option>${teams.map((t) => `<option ${ui.dashTeam === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` : ''}
       <button class="mini" data-dash="refresh" title="Refresh">↻</button>
     </div>`;
+  if (ui.dashTab === 'standups') return bar + dashStandups();
+  if (ui.dashTab === 'mood') return bar + dashMood();
+  if (ui.dashTab === 'challenges') return bar + dashChallenges();
   if (!d) return bar + '<div class="muted" style="padding:30px">Loading…</div>';
   const body = { overview: dashOverview, people: dashPeople, teams: dashTeams, tasks: dashTasks }[ui.dashTab](d);
   return bar + body;
@@ -834,7 +848,9 @@ function genPassword() {
 function viewTickets() {
   const systems = S.settings.tickets.systems;
   const withTicket = S.tasks.filter((t) => t.ticket).filter(passesFilters);
-  const open = sortTasks(withTicket.filter((t) => t.status !== 'done'));
+  // tickets with the nearest resolve-by (SLA) time come first
+  const slaAt = (t) => (t.ticket && t.ticket.slaDue ? new Date(t.ticket.slaDue).getTime() : Infinity);
+  const open = sortTasks(withTicket.filter((t) => t.status !== 'done')).sort((a, b) => slaAt(a) - slaAt(b));
   const closed = withTicket.filter((t) => t.status === 'done').sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || '')).slice(0, 30);
   const groups = {};
   open.forEach((t) => {
@@ -1023,9 +1039,7 @@ function viewBadges() {
   return `<div class="badges">${G.BADGES.map((b) => {
     const has = S.game.badges.includes(b.id);
     return `<div class="badge-card ${has ? '' : 'locked'}"><div class="ico">${b.icon}</div><b>${b.name}</b><small>${b.desc}</small></div>`;
-  }).join('')}</div>
-  <div class="group-title" style="margin-top:26px">🎁 Unlocks for ${esc(S.settings.companion.name)}</div>
-  <div class="badges">${G.UNLOCKS.map((u) => `<div class="badge-card ${lvl >= u.level ? '' : 'locked'}"><div class="ico">${u.name.split(' ').pop()}</div><b>${u.name.replace(/ \S+$/, '')}</b><small>Level ${u.level}</small></div>`).join('')}</div>`;
+  }).join('')}</div>`;
 }
 
 // ---------------- settings ----------------
@@ -1115,6 +1129,12 @@ function viewSettings() {
       <div class="muted" style="font-size:13px;margin-bottom:8px">${esc(s.companion.name)} understands built-in commands offline. Add your own Anthropic API key for full conversations and day planning. The key is stored encrypted on this PC.</div>
       <div class="field"><label>API key<small>${s.ai.hasKey ? '✅ Key saved' : 'Not set'}</small></label><div class="row"><input id="apiKey" class="input" type="password" placeholder="sk-ant-..." style="width:180px"/><button class="btn small" data-act="save-key">Save</button>${s.ai.hasKey ? '<button class="btn ghost small" data-act="clear-key">Remove</button>' : ''}</div></div>
       ${inp('ai.model', 'Model', 'text')}
+    </div>
+
+    <div class="panel"><h3>🧩 Daily extras</h3>
+      ${sw('moodCheckin', 'Mood check-in', 'A private one-tap question each morning')}
+      ${sw('standupCard', 'Stand-up card', 'Yesterday, today and blockers on workday mornings')}
+      ${inp('calendar.icsUrl', 'Calendar link', 'url', 'Private ICS link from Outlook or Google: meetings show in the Week planner and Suggestions', 'placeholder="https://…ics"')}
     </div>
 
     <div class="panel"><h3>⏱️ Focus timer</h3>
@@ -1224,6 +1244,7 @@ function ticketSection(t) {
       <input class="input" data-tfield="url" value="${esc(tk.url || '')}" placeholder="Link (optional)" style="flex:1" />
     </div>
     <textarea data-tfield="description" placeholder="Ticket description…" style="margin-top:6px">${esc(tk.description || '')}</textarea>
+    <div class="row" style="margin-top:6px;align-items:center"><label class="lbl" style="margin:0">⏳ Resolve by (SLA)</label><input class="input" type="datetime-local" data-tfield="slaDue" value="${tk.slaDue ? toLocalInput(tk.slaDue) : ''}" style="flex:1;min-width:170px"/>${slaChip(t)}</div>
     <div class="row" style="margin-top:6px">
       ${url ? `<button class="btn small" data-dact="ticket-open" data-url="${esc(url)}">↗ Open ticket</button>` : ''}
       ${tk.number ? '<button class="btn ghost small" data-dact="ticket-copy">📋 Copy details</button>' : ''}
@@ -1286,6 +1307,7 @@ function logTime(taskId, minutes) {
 
 // ---------------- events from main ----------------
 function handleEvent(ev) {
+  funEvent(ev);
   if (ev.type === 'task-completed') {
     chime();
     toast(`✅ ${ev.task.title} · +${ev.xp} XP`, 'Undo', () => tt.undo());
@@ -1463,7 +1485,7 @@ function bindStatic() {
   dr.addEventListener('change', (e) => {
     if (e.target.dataset.subAssign) return act('assignSubtask', { id: ui.drawer, subId: e.target.dataset.subAssign, assigneeId: e.target.value || null });
     const tf = e.target.dataset.tfield;
-    if (tf) return act('updateTask', { id: ui.drawer, patch: { ticket: { [tf]: e.target.value } } });
+    if (tf) return act('updateTask', { id: ui.drawer, patch: { ticket: { [tf]: tf === 'slaDue' ? (e.target.value ? new Date(e.target.value).toISOString() : null) : e.target.value } } });
     const f = e.target.dataset.field;
     if (f && f !== 'title' && f !== 'notes' && f !== 'tags') drawerFieldChange(f, e.target);
   });
@@ -1535,6 +1557,7 @@ async function onContentClick(e) {
     }
     return;
   }
+  if (el.dataset.act.startsWith('fun-')) return funAct(el);
   const row = el.closest('[data-id]');
   const id = row && row.dataset.id;
   const a = el.dataset.act;
@@ -1996,19 +2019,21 @@ function bindFocus() {
   };
   $('#focusStop').onclick = () => stopFocus(true);
 }
-function startFocus(taskId) {
-  const t = allTasks().find((x) => x.id === taskId);
+function startFocus(taskId, minutes) {
+  const t = allTasks().find((x) => x.id === taskId) || (minutes ? { id: null, title: 'Focus session with the team', status: '' } : null);
   if (!t) return;
-  focus.taskId = taskId;
+  const mins = minutes || S.settings.focusMinutes;
+  focus.taskId = t.id;
   focus.phase = 'focus';
-  focus.total = focus.left = S.settings.focusMinutes * 60;
+  focus.total = focus.left = mins * 60;
+  focusShare(mins);
   focus.running = true;
   focus.elapsed = 0;
   $('#focusLabel').textContent = '🎯 Focus';
   $('#focusTask').textContent = t.title;
   $('#focusPause').textContent = '⏸ Pause';
   $('#focus').classList.remove('hidden');
-  tt.emit({ type: 'focus-start', title: t.title, minutes: S.settings.focusMinutes });
+  tt.emit({ type: 'focus-start', title: t.title, minutes: mins });
   if (t.status === 'todo') act('setStatus', { id: t.id, status: 'doing' });
   clearInterval(focus.timer);
   focus.timer = setInterval(tickFocus, 1000);
@@ -2022,6 +2047,7 @@ function tickFocus() {
     if (focus.phase === 'focus') {
       act('logTime', { taskId: focus.taskId, minutes: Math.round(focus.elapsed / 60), source: 'focus' });
       tt.emit({ type: 'focus-done', minutes: Math.round(focus.elapsed / 60) });
+      focusShare(0);
       chime(true);
       confetti(120);
       focus.phase = 'break';
@@ -2049,6 +2075,7 @@ function stopFocus(logPartial) {
     toast(`⏱ Logged ${T.minutesToText(Math.round(focus.elapsed / 60))} of focus`);
   }
   tt.emit({ type: 'focus-stop' });
+  if (focus.phase === 'focus') focusShare(0);
   $('#focus').classList.add('hidden');
   document.title = 'Task Tracker';
 }

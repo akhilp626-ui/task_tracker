@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const T = require('../renderer/shared/time.js');
 const P = require('../renderer/shared/parse.js');
 const G = require('../renderer/shared/game.js');
+const I = require('../renderer/shared/insights.js');
 
 const id = () => crypto.randomUUID().slice(0, 12);
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -21,6 +22,7 @@ function normalizeTicket(t) {
     url: String(t.url || '').trim(),
     description: String(t.description || '').trim(),
     status: String(t.status || '').trim(),
+    slaDue: t.slaDue && !isNaN(new Date(t.slaDue)) ? new Date(t.slaDue).toISOString() : null, // resolve-by time agreed with the client
   };
   if (n.url && !/^https?:\/\//i.test(n.url)) n.url = '';
   return n.number || n.description || n.url ? n : null;
@@ -88,6 +90,10 @@ function onComplete(state, task, events) {
   }
 
   award(state, events, 'first_task');
+  if (task.ticket && task.ticket.slaDue && now <= new Date(task.ticket.slaDue)) {
+    g.slaKept = (g.slaKept || 0) + 1;
+    if (g.slaKept >= 5) award(state, events, 'sla_keeper');
+  }
   if (now.getHours() < 9) award(state, events, 'early_bird');
   if (now.getHours() >= 22) award(state, events, 'night_owl');
   if (doneToday >= 10) award(state, events, 'speed_runner');
@@ -127,9 +133,16 @@ const actions = {
     if ('recur' in p) p.recur = normalizeRecur(p.recur);
     if ('ticket' in p) p.ticket = normalizeTicket({ ...(t.ticket || {}), ...(p.ticket || {}) });
     if ('due' in p && p.due !== t.due) {
+      // remember how tasks get moved (weekday to weekday) for smart suggestions
+      if (t.due && p.due && t.status !== 'done') {
+        state.stats = state.stats || { moves: [] };
+        state.stats.moves.push({ key: I.keyOf(t.title), title: t.title, from: new Date(t.due).getDay(), to: new Date(p.due).getDay(), at: new Date().toISOString() });
+        state.stats.moves = state.stats.moves.slice(-200);
+      }
       t.notified = { early: false, due: false };
       t.snoozeUntil = null;
     }
+    if ('ticket' in p && p.ticket && t.ticket && p.ticket.slaDue !== t.ticket.slaDue) t.notified = { ...t.notified, slaWarn: false, slaBreach: false };
     if ('remindBefore' in p) t.notified.early = false;
     Object.assign(t, p);
     return t;
@@ -212,6 +225,7 @@ const actions = {
   snoozeTask(state, { id: taskId, minutes }) {
     const t = findTask(state, taskId);
     t.snoozeUntil = new Date(Date.now() + minutes * 60000).toISOString();
+    t.snoozes = (t.snoozes || 0) + 1;
     return t;
   },
 
@@ -321,6 +335,47 @@ const actions = {
     return state.settings;
   },
 
+  // morning stand-up: what I did, what I'll do, what's blocking me
+  saveStandup(state, { day, yesterday, today, blockers }, events) {
+    const k = day || T.dayKey();
+    state.standups = state.standups || {};
+    const first = !state.standups[k];
+    const clip = (s) => String(s || '').slice(0, 2000);
+    state.standups[k] = { yesterday: clip(yesterday), today: clip(today), blockers: clip(blockers), at: new Date().toISOString() };
+    if (first) {
+      state.game.standups = (state.game.standups || 0) + 1;
+      state.game.xp += 5;
+      if (state.game.standups >= 5) award(state, events, 'standup_star');
+      events.push({ type: 'standup-posted' });
+    }
+    // keep two months
+    const cut = T.dayKey(T.addDays(new Date(), -60));
+    for (const d of Object.keys(state.standups)) if (d < cut) delete state.standups[d];
+    return state.standups[k];
+  },
+
+  // private mood check-in (1 = rough ... 5 = great)
+  setMood(state, { day, mood }, events) {
+    const m = Math.round(Number(mood));
+    if (!(m >= 1 && m <= 5)) throw new Error('Pick a mood from 1 to 5.');
+    state.moods = state.moods || {};
+    state.moods[day || T.dayKey()] = m;
+    const cut = T.dayKey(T.addDays(new Date(), -90));
+    for (const d of Object.keys(state.moods)) if (d < cut) delete state.moods[d];
+    events.push({ type: 'mood', mood: m });
+    return m;
+  },
+  skipMood(state, { day }) {
+    state.moods = state.moods || {};
+    state.moods[day || T.dayKey()] = 0; // 0 = skipped today, never counted
+    return true;
+  },
+
+  dismissTip(state, { id: tipId }) {
+    state.meta.dismissedTips = [...new Set([...(state.meta.dismissedTips || []), String(tipId)])].slice(-200);
+    return true;
+  },
+
   clearNotifications(state) {
     state.notifications = [];
     return true;
@@ -337,6 +392,6 @@ const actions = {
 };
 
 // Actions that should not create an undo point
-const NO_UNDO = new Set(['setSettings', 'clearNotifications', 'snoozeTask', 'snoozeTimesheet', 'reorder']);
+const NO_UNDO = new Set(['setSettings', 'clearNotifications', 'snoozeTask', 'snoozeTimesheet', 'reorder', 'setMood', 'skipMood', 'dismissTip']);
 
 module.exports = { actions, NO_UNDO, newTask, minutesOn, clone };

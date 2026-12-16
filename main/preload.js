@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('tt', {
   logout: () => ipcRenderer.invoke('team:logout'),
   dashboard: (days, team) => ipcRenderer.invoke('team:dashboard', { days, team }),
   updateProfile: (p) => ipcRenderer.invoke('team:profile', p),
+  api: (method, path, body) => ipcRenderer.invoke('team:api', { method, path, body }),
   changePassword: (current, next) => ipcRenderer.invoke('team:password', { current, next }),
   admin: {
     users: () => ipcRenderer.invoke('team:admin', { method: 'GET', path: '/api/admin/users' }),

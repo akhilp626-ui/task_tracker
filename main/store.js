@@ -26,7 +26,7 @@ const DEFAULT_SETTINGS = {
     workdayEnd: '21:00',
     url: '',
   },
-  profile: { gender: '' }, // '' | female | male: Todo matches it unless companion.look is set
+  profile: { gender: '', shareFocus: true }, // '' | female | male: Todo matches it unless companion.look is set
   companion: {
     enabled: true,
     look: 'auto', // auto (like the user) | female | male
@@ -39,7 +39,12 @@ const DEFAULT_SETTINGS = {
     volume: 1,
     mute: false,
     vrmFile: '', // file name inside userData when a custom avatar is loaded
+    outfit: 'auto', // auto (seasonal or best unlocked) | none | an outfit id
   },
+  // a private calendar link (Outlook "Publish calendar" or Google "Secret address in iCal format")
+  calendar: { icsUrl: '' },
+  moodCheckin: true,
+  standupCard: true,
   ai: { apiKeyEnc: '', model: 'claude-opus-5-5' },
   // client ticketing systems: {name, url} where url may contain {id}
   tickets: { systems: [] },
@@ -53,8 +58,11 @@ function defaultState() {
     reminders: [], // custom repeating reminders {id,text,everyMinutes,next}
     notifications: [],
     timesheet: { daily: {}, weekly: {}, lastDailyRemind: null, lastWeeklyRemind: null, snoozeUntil: null },
-    game: { xp: 0, streak: 0, bestStreak: 0, lastDoneDay: null, badges: [], doneByDay: {}, focusSessions: 0, timesheetStreak: 0 },
-    meta: { lastMorning: null, lastStreakSaver: null, created: new Date().toISOString() },
+    game: { xp: 0, streak: 0, bestStreak: 0, lastDoneDay: null, badges: [], doneByDay: {}, focusSessions: 0, timesheetStreak: 0, kudosReceived: 0, standups: 0 },
+    meta: { lastMorning: null, lastStreakSaver: null, lastRecap: null, lastTip: null, dismissedTips: [], created: new Date().toISOString() },
+    stats: { moves: [] }, // how tasks get rescheduled, for smart suggestions
+    standups: {}, // day -> {yesterday, today, blockers, at}
+    moods: {}, // day -> 1..5 (private: managers only ever see team totals)
     settings: JSON.parse(JSON.stringify(DEFAULT_SETTINGS)),
   };
 }

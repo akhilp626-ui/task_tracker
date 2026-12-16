@@ -23,6 +23,7 @@
       if (p.includes('time.js')) return window.TTTime;
       if (p.includes('parse.js')) return window.TTParse;
       if (p.includes('game.js')) return window.TTGame;
+      if (p.includes('insights.js')) return window.TTInsights;
       throw new Error('mock require ' + p);
     };
     window.__ttActionsFactory(req, module, module.exports);
@@ -36,14 +37,15 @@
     return {
       tasks: [], timeLog: [], reminders: [], notifications: [],
       timesheet: { daily: {}, weekly: {}, snoozeUntil: null },
-      game: { xp: 140, streak: 4, bestStreak: 6, lastDoneDay: null, badges: ['first_task', 'streak_3'], doneByDay: {}, focusSessions: 3, timesheetStreak: 2 },
-      meta: { created: new Date().toISOString() },
+      game: { xp: 140, streak: 4, bestStreak: 6, lastDoneDay: null, badges: ['first_task', 'streak_3'], doneByDay: {}, focusSessions: 3, timesheetStreak: 2, kudosReceived: 0, standups: 0 },
+      meta: { created: new Date().toISOString(), dismissedTips: [] },
+      stats: { moves: [] }, standups: {}, moods: {},
       settings: {
         theme: 'auto', dailyGoal: 5, sound: true, dnd: false, quietEnabled: true, quietStart: '22:00', quietEnd: '07:00',
         morningSummary: '09:00', streakSaver: '20:00', focusMinutes: 25, breakMinutes: 5, startWithWindows: false,
         timesheet: { dailyEnabled: true, dailyTime: '17:30', dailyDays: [1, 2, 3, 4, 5], weeklyEnabled: true, weeklyDay: 5, weeklyTime: '16:00', repeatMinutes: 30, workdayEnd: '21:00', url: '' },
-        profile: { gender: '' },
-        companion: { enabled: true, look: 'auto', name: 'Todo', personality: 'cheerful', size: 'small', voice: '', rate: 1, pitch: 1.15, volume: 1, mute: true, vrmFile: '' },
+        profile: { gender: '', shareFocus: true }, moodCheckin: true, standupCard: true, calendar: { icsUrl: '' },
+        companion: { enabled: true, look: 'auto', outfit: 'auto', name: 'Todo', personality: 'cheerful', size: 'small', voice: '', rate: 1, pitch: 1.15, volume: 1, mute: true, vrmFile: '' },
         ai: { hasKey: false, model: 'claude-opus-5-5' },
         tickets: { systems: [{ id: 's1', name: 'Acme', url: 'https://acme.service-now.com/nav_to.do?uri=incident.do?sysparm_query=number={id}' }] },
       },
@@ -87,6 +89,7 @@
     onState: on('state'), onEvent: on('event'), onNavigate: on('navigate'),
     openTracker: () => {}, openUrl: (u) => window.open(u), copy: (t) => navigator.clipboard && navigator.clipboard.writeText(t),
     testNotification: () => emit('alert', { title: '🔔 Test', say: 'Hi! This is what my reminders look like.', mood: 'happy', gesture: 'wave', buttons: [] }),
+    api: async (m, p) => { if (p.startsWith('/api/calendar')) return { connected: false, events: [], suggestions: [] }; throw new Error('This needs the team server.'); },
     exportData: async () => false, importData: async () => false, quickAddClose: () => {},
     emit: (e) => emit('event', e), alertAction: async (a) => { if (a.type === 'timesheet-done') run('markTimesheet', { kind: a.kind }); },
     aiChat: async () => { throw new Error('AI chat works in the desktop app.'); }, aiSetKey: async () => false,

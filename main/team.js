@@ -205,6 +205,13 @@ class TeamClient {
     return data;
   }
 
+  // team features (kudos, focus room, challenges, stand-ups, mood, calendar)
+  async api(method, p, body) {
+    if (!/^\/api\/(kudos|focus|challenges(\/[\w-]+)?|standups|mood-trend|calendar)(\?[\w=&%.:-]*)?$/.test(p) || !['GET', 'POST', 'DELETE'].includes(method)) throw new Error('Bad request.');
+    const { data } = await this.request(method, p, body);
+    return data;
+  }
+
   async admin(method, p, body) {
     if (!/^\/api\/admin\/(users|roles)(\/[\w-]+(\/password)?)?$/.test(p) || !['GET', 'POST', 'PATCH', 'DELETE'].includes(method)) throw new Error('Bad request.');
     const { data } = await this.request(method, p, body);
@@ -279,6 +286,7 @@ class TeamClient {
       else if (line.startsWith('data:')) data += line.slice(5).trim();
     }
     if (type === 'changed' || type === 'users') this.refreshSoon();
+    else if (type === 'focus' || type === 'challenges') this.o.onEvent && this.o.onEvent({ type: 'team-' + type });
     else if (type === 'alert') {
       try { this.o.onAlert(JSON.parse(data)); } catch {}
       this.refreshSoon();

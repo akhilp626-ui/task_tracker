@@ -311,6 +311,9 @@ api.get('/export', (req, res) => {
   res.json({ ...s, users: undefined });
 });
 
+// ---------------- team features: kudos, focus room, challenges, stand-ups, mood, calendar ----------------
+const social = require('./social.js').install(api, { db, usersById, manages, canSee, can, notifyUser, broadcastAll: (t) => broadcastAll(t), broadcastChange: (id) => broadcastChange(id) });
+
 // ---------------- manager dashboard ----------------
 const T = require('../renderer/shared/time.js');
 
@@ -505,6 +508,7 @@ function reminderTick() {
     alerts.forEach((a) => notifyUser(u.id, a));
   }
   db.pruneSessions();
+  social.checkChallenges();
 }
 setInterval(reminderTick, 30000);
 

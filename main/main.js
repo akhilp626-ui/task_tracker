@@ -169,6 +169,22 @@ function notify(alert) {
   broadcast('event', { type: 'alert', alert });
 }
 
+async function localCalendar(q) {
+  const ICS = require('./ics.js');
+  const s = S();
+  const url = s.settings.calendar && s.settings.calendar.icsUrl;
+  if (!url) return { connected: false, events: [], suggestions: [] };
+  const from = new Date(q.get('from') || Date.now());
+  const to = new Date(q.get('to') || from.getTime() + 14 * 86400000);
+  try {
+    const events = ICS.parseIcs(await ICS.fetchIcs(url), from, to);
+    const dismissed = new Set(s.meta.dismissedTips || []);
+    return { connected: true, events, suggestions: ICS.taskSuggestions(events, s.tasks.map((t) => t.title)).filter((x) => !dismissed.has(x.key)) };
+  } catch (e) {
+    return { connected: true, error: e.message, events: [], suggestions: [] };
+  }
+}
+
 function handleAlertAction(action) {
   if (!action) return;
   switch (action.type) {
@@ -478,6 +494,12 @@ function registerIpc() {
     return true;
   });
   ipcMain.handle('team:profile', (_e, p) => team.updateProfile(p));
+  ipcMain.handle('team:api', async (_e, { method, path: p, body }) => {
+    if (teamMode()) return team.api(method, p, body);
+    // on its own (no team server) the Windows app still reads your calendar
+    if (method === 'GET' && /^\/api\/calendar(\?|$)/.test(p)) return localCalendar(new URL('http://x' + p).searchParams);
+    throw new Error('This needs the team server.');
+  });
   ipcMain.handle('team:dashboard', (_e, { days, team: t }) => team.dashboard(days, t));
   ipcMain.handle('team:admin', (_e, { method, path: p, body }) => team.admin(method, p, body));
 
@@ -700,6 +722,7 @@ function createTeamClient() {
     },
     onState: () => { broadcastState(); applySettings(); },
     onAlert: (alert) => notify(alert),
+    onEvent: (ev) => broadcast('event', ev),
     onStatus: (status, info) => {
       if (status === 'signed-out') {
         leaveTeamMode();

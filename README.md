@@ -109,4 +109,21 @@ Link any task to a client's ticket: number, system, status, link and description
 - **Settings → Client ticketing systems**: add a link template such as `https://acme.service-now.com/...number={id}` so each ticket chip opens the ticket in your browser.
 - Ticket numbers show in reminders, the timesheet log and summaries, search, and Todo's chat ("my tickets", "ticket INC0012345", "log 1h on INC0012345").
 
+- **Resolve by (SLA)**: set it in the ticket box of a task. The chip counts down (⏳ fine, ⚠️ under 4 hours, 🔥 under 1 hour, 🚨 breached), Todo warns you in time, and the Tickets view lists the most urgent first.
+
+## Team life and daily extras
+
+- **Kudos 👏**: on the Team page, *Finished this week* lists what teammates finished; tap 👏 to say great job. Todo tells them, and 5 kudos earn the *Appreciated* badge.
+- **Weekly recap**: the Timesheet page shows your week (finished, on time, time logged, streak, busiest day, where the time went). *Copy and submit weekly timesheet* copies the recap, opens your timesheet link and marks it done. Todo reminds you an hour before the weekly timesheet time.
+- **Stand-up card** (workday mornings): yesterday, today and blockers, filled in from your tasks. Posting copies it for your team chat, and managers see everyone's under *Dashboard → Stand-ups*.
+- **Mood check-in**: one private tap each morning. Managers only see *Dashboard → Mood*: a day's team average, shown only when at least 3 people answered. Nobody sees anyone else's answer.
+- **Focus room 🎧**: when you start a focus timer, teammates see you are focusing (name and picture only; switch it off in My profile) and can *Join them*.
+- **Team challenges 🏁**: managers start one under *Dashboard → Challenges* (finish N tasks, clear all overdue, or update timesheets every workday). Progress shows on everyone's Today page; a win gives everyone +50 XP and the *Team Player* badge.
+- **Todo's wardrobe 👗** (Badges page): outfits unlock with levels, streaks and badges, and seasonal ones (festive hat in December, marigold garland for Diwali, New Year hat) appear by themselves. Pick one or leave it on Automatic.
+- **💡 Suggestions** page:
+  - *Smart tips* from your habits, e.g. "You always move *Check Payex* from Monday to Tuesday. Make it Tuesday?" with one-tap Apply.
+  - *From your calendar*: paste your calendar's private ICS link (Outlook: Settings → Calendar → Shared calendars → Publish; Google: Settings → your calendar → Secret address in iCal format). Meetings appear in the Week planner, and Todo suggests tasks such as "Prepare for steering committee" or "Submit GST return". Nothing is added until you press Add. Only `https`/`webcal` links to public addresses are read.
+  - *From an email*: paste an email and Todo picks out what you're asked to do, with dates, ticket numbers and urgency. It is read on your device only and never saved or sent anywhere.
+- Switch the mood check-in, stand-up card and calendar link on or off in **Settings → Daily extras**.
+
 Your data is saved in `%APPDATA%\Task Tracker\tasks.json`. Use **Settings → Backup** to export it.

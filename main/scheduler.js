@@ -1,6 +1,7 @@
 // Checks every 20 seconds what needs a reminder and hands alerts to main.js.
 const T = require('../renderer/shared/time.js');
 const { minutesOn } = require('./actions.js');
+const I = require('../renderer/shared/insights.js');
 
 const BTN = {
   done: (taskId) => ({ label: '✅ Done', action: { type: 'task-done', id: taskId } }),
@@ -65,6 +66,23 @@ class Scheduler {
       }
     }
 
+    // 1b. ticket SLA: warn an hour before, and when it is breached
+    for (const t of state.tasks) {
+      const s = I.sla(t, now);
+      if (!s) continue;
+      t.notified = t.notified || {};
+      const tk = t.ticket.number ? `Ticket ${t.ticket.number}` : `"${t.title}"`;
+      if (s.level === 'breached' && !t.notified.slaBreach) {
+        t.notified.slaBreach = t.notified.slaWarn = true;
+        changed = true;
+        if (s.minutes > -360) this.notify({ kind: 'sla', taskId: t.id, title: `🚨 SLA breached: ${t.ticket.number || t.title}`, body: t.title, say: `${tk} just went past its SLA. Let the client know, or close it as soon as you can.`, mood: 'worried', gesture: 'point', buttons: [BTN.open(t.id), BTN.done(t.id)] });
+      } else if (s.level === 'serious' && !t.notified.slaWarn) {
+        t.notified.slaWarn = true;
+        changed = true;
+        if (!quiet) this.notify({ kind: 'sla', taskId: t.id, title: `⏳ ${s.text}: ${t.ticket.number || t.title}`, body: t.title, say: `Heads up: ${tk} has ${s.minutes} minutes left on its SLA.`, mood: 'surprised', gesture: 'point', buttons: [BTN.open(t.id), BTN.done(t.id)] });
+      }
+    }
+
     // 2. custom repeating reminders ("drink water every 2 hours")
     for (const r of state.reminders) {
       if (new Date(r.next) <= now) {
@@ -111,6 +129,34 @@ class Scheduler {
             gesture: 'point',
           });
         }
+      }
+
+      // 4b. weekly recap, an hour before the weekly timesheet is due
+      const wk = T.weekKey(now);
+      const ts = s.timesheet;
+      const recapAt = new Date(T.atTime(ts.weeklyTime, now).getTime() - 3600000);
+      if (ts.weeklyEnabled && state.meta.lastRecap !== wk && (now.getDay() || 7) === (Number(ts.weeklyDay) || 7) && now >= recapAt) {
+        state.meta.lastRecap = wk;
+        changed = true;
+        const r = I.weeklyRecap(state, now);
+        this.notify({
+          kind: 'recap',
+          title: '📊 Your week in review',
+          body: `${r.done} finished · ${T.minutesToText(r.minutes)} logged${r.onTimePct !== null ? ` · ${r.onTimePct}% on time` : ''}`,
+          say: `Here's your week: ${r.done} task${r.done === 1 ? '' : 's'} finished${r.onTimePct !== null ? `, ${r.onTimePct}% on time` : ''}, and ${T.minutesToText(r.minutes)} logged.${r.busiest ? ` ${r.busiest.name} was your busiest day.` : ''} Your recap is ready for the timesheet!`,
+          mood: 'happy',
+          gesture: 'clipboard',
+          buttons: [{ label: '📊 Open recap', action: { type: 'open-view', view: 'timesheet' } }, BTN.tsDone('weekly')],
+        });
+      }
+
+      // 4c. one smart suggestion a day, after the morning summary
+      const tipDay = T.dayKey(now);
+      if (state.meta.lastTip !== tipDay && state.meta.lastMorning === tipDay && now >= new Date(T.atTime(s.morningSummary, now).getTime() + 15 * 60000)) {
+        state.meta.lastTip = tipDay;
+        changed = true;
+        const tip = I.suggestions(state, now)[0];
+        if (tip) this.notify({ kind: 'tip', title: `💡 ${tip.text}`, body: 'Smart suggestion', say: tip.say || tip.text, mood: 'happy', gesture: 'point', buttons: [{ label: '💡 See suggestions', action: { type: 'open-view', view: 'suggest' } }] });
       }
 
       // 5. timesheet reminders
