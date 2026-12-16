@@ -451,16 +451,20 @@ function buildBearCharacter(gender = 'female') {
   };
 }
 
-// ---------------- built-in office character: suit, tie and round glasses ----------------
-// A big-headed cartoon office worker on the same bones as the others, so every gesture works.
-// Male: swept-up quiff. Female: a neat bob. The outfit colour setting recolours the tie.
-function buildOfficeCharacter(gender = 'female') {
+// ---------------- built-in office and casual characters ----------------
+// A big-headed cartoon person on the same bones as the others, so every gesture works.
+// Office: grey suit, green striped tie and round glasses; the outfit colour recolours the tie.
+// Casual: open yellow jacket over a white tee, brown trousers and sneakers; the outfit colour recolours the jacket.
+// Male: swept-up quiff. Female: a neat bob.
+function buildOfficeCharacter(gender = 'female', outfit = 'office') {
   const male = gender === 'male';
+  const casual = outfit === 'casual';
   const C = {
     skin: 0xf3c6a5, skinDark: 0xe8a98a, hair: male ? 0x5a3a26 : 0x45291b, hairHi: male ? 0x80593d : 0x6a4330,
     suit: 0x5d6266, suitDark: 0x464a4e, shirt: 0xbfe6c9, tie: 0x2f9e4a, tieDark: 0x1d3b2a,
     pants: 0x3f4347, shoe: 0x24211f, iris: 0x6b3f1f, rim: 0x1c1714, mouth: 0x8a2e3a, blush: 0xff9f8f,
   };
+  if (casual) Object.assign(C, { suit: 0xf6b21b, suitDark: 0xe0960c, shirt: 0xf4f2ee, pants: 0x5b3b26, shoe: 0xf4a81a, iris: 0x4a2c17 });
   const root = new THREE.Group();
   const bones = {};
   const mk = (name, parent, x, y, z) => {
@@ -482,8 +486,6 @@ function buildOfficeCharacter(gender = 'female') {
   const suitMat = toon(C.suit);
   const suitDarkMat = toon(C.suitDark);
   const shirtMat = toon(C.shirt);
-  const tieMat = toon(C.tie);
-  const tieDarkMat = toon(C.tieDark);
   const torso = withOutline(new THREE.Mesh(male ? new THREE.CylinderGeometry(0.22, 0.2, 0.5, 28) : new THREE.CylinderGeometry(0.19, 0.21, 0.48, 28), suitMat));
   torso.position.y = 0.06;
   chest.add(torso);
@@ -495,42 +497,66 @@ function buildOfficeCharacter(gender = 'female') {
     return m;
   };
   const fz = male ? 0.222 : 0.2; // front of the jacket at the chest
-  // the shirt shows in a V between the lapels
-  const vShape = new THREE.Shape();
-  vShape.moveTo(-0.085, 0.3);
-  vShape.lineTo(0.085, 0.3);
-  vShape.lineTo(0, -0.02);
-  vShape.closePath();
-  const vee = new THREE.Mesh(new THREE.ShapeGeometry(vShape), shirtMat);
-  vee.position.z = fz - 0.004;
-  chest.add(vee);
-  [-1, 1].forEach((s) => {
-    // each lapel lies along one edge of the V, leaning outwards at the top
-    const lapel = withOutline(front(0.055, 0.31, suitDarkMat, 0.07 * s, 0.14, fz + 0.003, -0.27 * s, 0.012), 1.05);
-    lapel.rotation.y = 0.25 * s;
-    const collar = front(0.07, 0.045, shirtMat, 0.04 * s, 0.29, fz + 0.004, 0.55 * s, 0.012); // shirt collar points
-    collar.rotation.x = -0.3;
-  });
-  // tie: knot, blade, pointed tip and diagonal stripes
-  front(0.045, 0.04, tieMat, 0, 0.27, fz + 0.01, 0, 0.02);
-  const blade = front(0.05, 0.22, tieMat, 0, 0.13, fz + 0.008, 0, 0.012);
-  const tip = front(0.036, 0.036, tieMat, 0, 0.02, fz + 0.008, Math.PI / 4, 0.012);
-  [0.2, 0.13, 0.06].forEach((y) => {
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.009, 0.004), tieDarkMat);
-    stripe.position.set(0, y - 0.13, 0.008);
-    stripe.rotation.z = 0.55;
-    blade.add(stripe);
-  });
-  tip.raycast = blade.raycast = () => {};
-  // pocket square on the left breast, and jacket buttons
-  const pocketMat = toon(C.tie);
-  front(0.075, 0.022, pocketMat, 0.115, 0.1, fz - 0.02, 0, 0.012).rotation.y = 0.5;
-  front(0.08, 0.008, suitDarkMat, 0.115, 0.085, fz - 0.02, 0, 0.014).rotation.y = 0.5;
-  [-0.05, -0.13].forEach((y) => {
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), toon(C.tieDark));
-    b.position.set(0.03, y, fz - 0.004);
-    chest.add(b);
-  });
+  let tieMat, tieDarkMat, pocketMat;
+  if (casual) {
+    // open jacket over a white tee: the tee front, the jacket's front edges, pockets and snaps
+    const tee = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.46), shirtMat);
+    tee.position.set(0, 0.06, fz - 0.002);
+    chest.add(tee);
+    [-1, 1].forEach((s) => {
+      withOutline(front(0.05, 0.48, suitMat, 0.095 * s, 0.06, fz + 0.004, 0, 0.016), 1.05).rotation.y = 0.35 * s;
+      front(0.07, 0.07, suitDarkMat, 0.13 * s, -0.13, fz - 0.03, 0, 0.01).rotation.y = 0.55 * s; // pocket
+      const snap = new THREE.Mesh(new THREE.SphereGeometry(0.01, 8, 6), flat(0xffffff));
+      snap.position.set(0.095 * s, -0.16, fz + 0.014);
+      chest.add(snap);
+    });
+    // stand-up collar around the neck
+    const jacketCollar = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.08, 20, 1, true, Math.PI * 0.62, Math.PI * 1.76), suitMat), 1.04);
+    jacketCollar.position.y = 0.31;
+    chest.add(jacketCollar);
+    tieMat = suitMat;
+    tieDarkMat = suitDarkMat;
+    pocketMat = suitDarkMat;
+  } else {
+    // the shirt shows in a V between the lapels
+    const vShape = new THREE.Shape();
+    vShape.moveTo(-0.085, 0.3);
+    vShape.lineTo(0.085, 0.3);
+    vShape.lineTo(0, -0.02);
+    vShape.closePath();
+    const vee = new THREE.Mesh(new THREE.ShapeGeometry(vShape), shirtMat);
+    vee.position.z = fz - 0.004;
+    chest.add(vee);
+    [-1, 1].forEach((s) => {
+      // each lapel lies along one edge of the V, leaning outwards at the top
+      const lapel = withOutline(front(0.055, 0.31, suitDarkMat, 0.07 * s, 0.14, fz + 0.003, -0.27 * s, 0.012), 1.05);
+      lapel.rotation.y = 0.25 * s;
+      const collar = front(0.07, 0.045, shirtMat, 0.04 * s, 0.29, fz + 0.004, 0.55 * s, 0.012); // shirt collar points
+      collar.rotation.x = -0.3;
+    });
+    // tie: knot, blade, pointed tip and diagonal stripes
+    tieMat = toon(C.tie);
+    tieDarkMat = toon(C.tieDark);
+    front(0.045, 0.04, tieMat, 0, 0.27, fz + 0.01, 0, 0.02);
+    const blade = front(0.05, 0.22, tieMat, 0, 0.13, fz + 0.008, 0, 0.012);
+    const tip = front(0.036, 0.036, tieMat, 0, 0.02, fz + 0.008, Math.PI / 4, 0.012);
+    [0.2, 0.13, 0.06].forEach((y) => {
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.009, 0.004), tieDarkMat);
+      stripe.position.set(0, y - 0.13, 0.008);
+      stripe.rotation.z = 0.55;
+      blade.add(stripe);
+    });
+    tip.raycast = blade.raycast = () => {};
+    // pocket square on the left breast, and jacket buttons
+    pocketMat = toon(C.tie);
+    front(0.075, 0.022, pocketMat, 0.115, 0.1, fz - 0.02, 0, 0.012).rotation.y = 0.5;
+    front(0.08, 0.008, suitDarkMat, 0.115, 0.085, fz - 0.02, 0, 0.014).rotation.y = 0.5;
+    [-0.05, -0.13].forEach((y) => {
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.012, 10, 8), toon(C.tieDark));
+      b.position.set(0.03, y, fz - 0.004);
+      chest.add(b);
+    });
+  }
   const neckMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.1, 14), toon(C.skin));
   neck.add(neckMesh);
   const shirtCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.09, 0.05, 18, 1, true), shirtMat);
@@ -562,17 +588,14 @@ function buildOfficeCharacter(gender = 'female') {
   back.position.set(0, HY + 0.01, -0.015);
   head.add(back);
   if (male) {
-    // swept-up quiff at the front, with a lighter streak
-    const quiff = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.15, 24, 16), hairMat), 1.05);
-    quiff.scale.set(1.65, 0.62, 1.2);
-    quiff.position.set(0.03, HY + 0.27, 0.15);
-    quiff.rotation.set(-0.6, 0, -0.1);
-    head.add(quiff);
-    const streak = new THREE.Mesh(new THREE.SphereGeometry(0.08, 16, 10), hairHiMat);
-    streak.scale.set(2.2, 0.35, 1);
-    streak.position.set(0.05, HY + 0.31, 0.22);
-    streak.rotation.set(-0.6, 0, -0.1);
-    head.add(streak);
+    // swept-up quiff: a few rounded tufts brushed up and back from the forehead
+    [[-0.1, 0.25, -0.25], [0, 0.29, -0.05], [0.1, 0.27, 0.2], [0.04, 0.22, 0.05]].forEach(([x, y, rz], i) => {
+      const tuft = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.1, 20, 14), i === 3 ? hairHiMat : hairMat), 1.05);
+      tuft.scale.set(0.75, 0.5, 1.5);
+      tuft.position.set(x, HY + y, 0.08 + (i === 3 ? 0.08 : 0));
+      tuft.rotation.set(-0.75, 0, rz);
+      head.add(tuft);
+    });
     [-1, 1].forEach((s) => {
       const side = withOutline(new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 10), hairMat), 1.05);
       side.scale.set(0.45, 1.1, 1);
@@ -635,9 +658,9 @@ function buildOfficeCharacter(gender = 'female') {
     onFace(eye, 0.105 * s, -0.01);
     return { group: eye, iris, lash, closed, white, side: s };
   });
-  // round black glasses sit just in front of the eyes
+  // round black glasses sit just in front of the eyes (office look only)
   const rimMat = flat(C.rim);
-  [-1, 1].forEach((s) => {
+  (casual ? [] : [-1, 1]).forEach((s) => {
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.0095, 8, 32), rimMat);
     onFace(rim, 0.105 * s, -0.01, 0.028);
     const lens = new THREE.Mesh(new THREE.CircleGeometry(0.066, 28), new THREE.MeshBasicMaterial({ color: 0xdff3ff, transparent: true, opacity: 0.12 }));
@@ -648,14 +671,16 @@ function buildOfficeCharacter(gender = 'female') {
     arm.rotation.y = -0.18 * s;
     face.add(arm);
   });
-  const bridge = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.007, 6, 14, Math.PI), rimMat);
-  onFace(bridge, 0, 0.0, 0.05);
+  if (!casual) {
+    const bridge = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.007, 6, 14, Math.PI), rimMat);
+    onFace(bridge, 0, 0.0, 0.05);
+  }
   const brows = [-1, 1].map((s) => {
     const b = new THREE.Mesh(new THREE.CapsuleGeometry(male ? 0.017 : 0.011, male ? 0.07 : 0.06, 4, 8), flat(0x2b1d14));
     b.rotation.z = Math.PI / 2 + 0.12 * s;
     const g = new THREE.Group();
     g.add(b);
-    onFace(g, 0.108 * s, 0.085, 0.03);
+    onFace(g, 0.108 * s, 0.085, casual ? 0.006 : 0.03);
     g.userData.side = s;
     return g;
   });
@@ -688,11 +713,11 @@ function buildOfficeCharacter(gender = 'female') {
     l.rotation.z = Math.PI / 2;
     l.position.x = 0.1 * s;
     lower.add(l);
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 16), shirtMat);
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(casual ? 0.06 : 0.05, casual ? 0.06 : 0.05, 0.04, 16), casual ? suitDarkMat : shirtMat);
     cuff.rotation.z = Math.PI / 2;
     cuff.position.x = 0.215 * s;
     lower.add(cuff);
-    [0.13, 0.155, 0.18].forEach((x) => {
+    (casual ? [] : [0.13, 0.155, 0.18]).forEach((x) => {
       const b = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 6), tieMat);
       b.position.set(x * s, -0.03, 0.045);
       lower.add(b);
@@ -712,6 +737,12 @@ function buildOfficeCharacter(gender = 'female') {
     shoe.scale.set(0.95, 0.55, 1.45);
     shoe.position.set(0, -0.64, 0.05);
     leg.add(shoe);
+    if (casual) {
+      const sole = new THREE.Mesh(new THREE.SphereGeometry(0.088, 16, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), flat(0xffffff));
+      sole.scale.set(0.98, 0.3, 1.48);
+      sole.position.set(0, -0.655, 0.05);
+      leg.add(sole);
+    }
   });
   const waist = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.14, 22), toon(C.pants)));
   waist.position.y = -0.02;
@@ -722,14 +753,16 @@ function buildOfficeCharacter(gender = 'female') {
 
   return {
     kind: 'default',
-    style: 'office',
+    style: outfit,
     gender: male ? 'male' : 'female',
     root,
     bones,
     headTop: HY + 0.36,
     headRadius: 0.32,
     face: { eyes, brows, mouthOpen, smile, blush, mouth },
-    hoodie: { main: tieMat, dark: pocketMat, baseMain: C.tie, baseDark: C.tie },
+    hoodie: casual
+      ? { main: suitMat, dark: suitDarkMat, baseMain: C.suit, baseDark: C.suitDark }
+      : { main: tieMat, dark: pocketMat, baseMain: C.tie, baseDark: C.tie },
   };
 }
 
@@ -956,7 +989,7 @@ export class Avatar {
         console.warn('Could not load the 3D avatar, using the built-in one:', err.message);
       }
     }
-    if (!model) model = style === 'anime' ? buildDefaultCharacter(gender) : style === 'office' ? buildOfficeCharacter(gender) : buildBearCharacter(gender);
+    if (!model) model = style === 'anime' ? buildDefaultCharacter(gender) : style === 'office' || style === 'casual' ? buildOfficeCharacter(gender, style) : buildBearCharacter(gender);
     this.model = model;
     this.holder.add(model.root);
     this.normalize();

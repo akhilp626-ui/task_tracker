@@ -68,10 +68,10 @@ function lookGender() {
   const g = (S.settings.profile || {}).gender;
   return g === 'male' ? 'male' : 'female';
 }
-// which built-in character: the bear (default), the anime person or the office worker
+// which built-in character: the bear (default), the anime person, or the office or casual person
 const lookStyle = () => {
   const c = (S.settings.companion || {}).character;
-  return c === 'anime' || c === 'office' ? c : 'bear';
+  return ['anime', 'office', 'casual'].includes(c) ? c : 'bear';
 };
 const lookKey = () => {
   const c = S.settings.companion || {};
