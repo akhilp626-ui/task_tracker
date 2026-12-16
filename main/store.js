@@ -26,8 +26,10 @@ const DEFAULT_SETTINGS = {
     workdayEnd: '21:00',
     url: '',
   },
+  profile: { gender: '' }, // '' | female | male: Todo matches it unless companion.look is set
   companion: {
     enabled: true,
+    look: 'auto', // auto (like the user) | female | male
     name: 'Todo',
     personality: 'cheerful', // cheerful | calm | sassy
     size: 'small',

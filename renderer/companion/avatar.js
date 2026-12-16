@@ -30,11 +30,13 @@ function withOutline(mesh, k = 1.045) {
 }
 
 // ---------------- built-in anime character ----------------
-function buildDefaultCharacter() {
-  const C = {
-    skin: 0xffe0cf, hair: 0x4a3a6b, hairHi: 0x6a54a0, hoodie: 0x8b6cff, hoodieDark: 0x6f52e0,
-    pants: 0x2f3152, shoe: 0xffffff, iris: 0x2bb3c9, mouth: 0x9e2d4a, blush: 0xff8fab,
-  };
+function buildDefaultCharacter(gender = 'female') {
+  const male = gender === 'male';
+  const C = male
+    ? { skin: 0xf6d5bf, hair: 0x2b2f45, hairHi: 0x45507a, hoodie: 0x3f8cff, hoodieDark: 0x2f6fd6,
+        pants: 0x2a2d40, shoe: 0xffffff, iris: 0x3c7bd9, mouth: 0x7a2e3a, blush: 0xff9f8f }
+    : { skin: 0xffe0cf, hair: 0x4a3a6b, hairHi: 0x6a54a0, hoodie: 0x8b6cff, hoodieDark: 0x6f52e0,
+        pants: 0x2f3152, shoe: 0xffffff, iris: 0x2bb3c9, mouth: 0x9e2d4a, blush: 0xff8fab };
   const root = new THREE.Group();
   const bones = {};
   const mk = (name, parent, x, y, z) => {
@@ -53,7 +55,7 @@ function buildDefaultCharacter() {
   const head = mk('head', neck, 0, 0.05, 0);
 
   // body
-  const torso = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.22, 0.48, 24), toon(C.hoodie)));
+  const torso = withOutline(new THREE.Mesh(male ? new THREE.CylinderGeometry(0.21, 0.2, 0.5, 24) : new THREE.CylinderGeometry(0.17, 0.22, 0.48, 24), toon(C.hoodie)));
   torso.position.y = 0.06;
   chest.add(torso);
   const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.02), toon(C.hoodieDark));
@@ -94,17 +96,45 @@ function buildDefaultCharacter() {
     b.rotation.set(Math.PI + 0.32, ry, rz);
     head.add(b);
   };
-  bang(-0.17, 0.2, -0.25, 0.3);
-  bang(-0.08, 0.24, -0.1, 0.1);
-  bang(0.01, 0.2, 0.05, 0);
-  bang(0.1, 0.25, 0.12, -0.1);
-  bang(0.18, 0.19, 0.28, -0.3);
-  [-1, 1].forEach((s) => {
-    const lock = withOutline(new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.42, 10), hairMat), 1.05);
-    lock.position.set(0.27 * s, 0.13, 0.05);
-    lock.rotation.set(Math.PI, 0, -0.12 * s);
-    head.add(lock);
-  });
+  if (male) {
+    // short spiky fringe, no long locks
+    bang(-0.15, 0.13, -0.35, 0.3);
+    bang(-0.05, 0.15, -0.15, 0.1);
+    bang(0.05, 0.14, 0.12, -0.05);
+    bang(0.15, 0.12, 0.35, -0.3);
+    [-1, 1].forEach((s) => {
+      const side = withOutline(new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 10), hairMat), 1.05);
+      side.position.set(0.28 * s, 0.33, 0.02);
+      side.rotation.set(Math.PI, 0, -0.1 * s);
+      head.add(side);
+    });
+    for (let i = -2; i <= 2; i++) {
+      const spike = withOutline(new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.15, 8), hairMat), 1.05);
+      spike.position.set(i * 0.09, 0.56 - Math.abs(i) * 0.03, -0.08);
+      spike.rotation.set(-0.5, 0, -i * 0.3);
+      head.add(spike);
+    }
+  } else {
+    bang(-0.17, 0.2, -0.25, 0.3);
+    bang(-0.08, 0.24, -0.1, 0.1);
+    bang(0.01, 0.2, 0.05, 0);
+    bang(0.1, 0.25, 0.12, -0.1);
+    bang(0.18, 0.19, 0.28, -0.3);
+    [-1, 1].forEach((s) => {
+      const lock = withOutline(new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.42, 10), hairMat), 1.05);
+      lock.position.set(0.27 * s, 0.13, 0.05);
+      lock.rotation.set(Math.PI, 0, -0.12 * s);
+      head.add(lock);
+    });
+    // ponytail with a bow
+    const tail = withOutline(new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.42, 12), hairMat), 1.04);
+    tail.position.set(0, 0.2, -0.33);
+    tail.rotation.set(Math.PI - 0.35, 0, 0);
+    head.add(tail);
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.018, 8, 16), toon(0xff6fa5));
+    bow.position.set(0, 0.42, -0.3);
+    head.add(bow);
+  }
   const ahoge = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.016, 8, 20, Math.PI * 1.1), toon(C.hairHi));
   ahoge.position.set(0.03, 0.62, 0);
   ahoge.rotation.set(0, Math.PI / 2, 0.4);
@@ -143,7 +173,7 @@ function buildDefaultCharacter() {
     hi2.position.set(-0.02 * s, -0.025, 0.006);
     const irisGroup = new THREE.Group();
     irisGroup.add(iris, irisDark, pupil, hi1, hi2);
-    const lash = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.011, 6, 24, Math.PI * 0.95), flat(0x221a33));
+    const lash = new THREE.Mesh(new THREE.TorusGeometry(0.066, male ? 0.007 : 0.011, 6, 24, Math.PI * 0.95), flat(0x221a33));
     lash.scale.set(1, 1.2, 1);
     lash.rotation.z = Math.PI * 0.025;
     lash.position.z = 0.007;
@@ -156,7 +186,7 @@ function buildDefaultCharacter() {
     eyes.push({ group: eye, iris: irisGroup, lash, closed, white, side: s });
   });
   const brows = [-1, 1].map((s) => {
-    const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.008, 0.06, 4, 8), flat(0x3b2d55));
+    const b = new THREE.Mesh(new THREE.CapsuleGeometry(male ? 0.013 : 0.008, male ? 0.075 : 0.06, 4, 8), flat(male ? 0x22263a : 0x3b2d55));
     b.rotation.z = Math.PI / 2;
     const g = new THREE.Group();
     g.add(b);
@@ -175,7 +205,7 @@ function buildDefaultCharacter() {
   mouth.add(mouthOpen, smile);
   onFace(mouth, 0, -0.16, 0.002);
   const blush = [-1, 1].map((s) => onFace(new THREE.Mesh(new THREE.CircleGeometry(0.04, 20), flat(C.blush, { transparent: true, opacity: 0.35 })), 0.19 * s, -0.1, 0.002));
-  blush.forEach((b) => (b.scale.y = 0.55));
+  blush.forEach((b) => { b.scale.y = 0.55; if (male) b.material.opacity = 0.15; });
 
   // arms (T-pose along ±X)
   const arm = (side) => {
@@ -212,12 +242,14 @@ function buildDefaultCharacter() {
     shoe.position.set(0, -0.69, 0.04);
     leg.add(shoe);
   });
+  if (male) eyes.forEach((e) => { e.group.scale.y = 0.85; });
   const shorts = withOutline(new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.2, 0.14, 20), toon(C.pants)));
   shorts.position.y = -0.02;
   hips.add(shorts);
 
   return {
     kind: 'default',
+    gender: male ? 'male' : 'female',
     root,
     bones,
     headTop: 0.6,
@@ -289,7 +321,7 @@ export class Avatar {
     this.height = TARGET_HEIGHT;
   }
 
-  async load(url) {
+  async load(url, gender) {
     this.dispose();
     let model = null;
     if (url) {
@@ -299,7 +331,7 @@ export class Avatar {
         console.warn('Could not load VRM avatar, using the default one:', err.message);
       }
     }
-    if (!model) model = buildDefaultCharacter();
+    if (!model) model = buildDefaultCharacter(gender);
     this.model = model;
     this.holder.add(model.root);
     this.normalize();

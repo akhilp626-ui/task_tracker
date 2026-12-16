@@ -274,7 +274,14 @@ api.get('/export', (req, res) => {
 api.get('/admin/users', adminOnly, (req, res) => res.json(db.listUsers()));
 api.post('/admin/users', adminOnly, (req, res) => {
   try {
-    res.json(db.createUser(req.body || {}));
+    const body = req.body || {};
+    const created = db.createUser(body);
+    if (['female', 'male'].includes(body.gender)) {
+      const p = db.personal(created.id);
+      p.settings.profile = { ...(p.settings.profile || {}), gender: body.gender };
+      db.savePersonal(created.id, p);
+    }
+    res.json(created);
     broadcastAll('users');
   } catch (e) {
     res.status(400).json({ error: e.message });

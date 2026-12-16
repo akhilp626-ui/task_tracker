@@ -266,7 +266,7 @@ function openTracker(view, taskId) {
   }
 }
 
-const SIZES = { small: [230, 330], medium: [290, 410], large: [370, 520] };
+const SIZES = { small: [190, 270], medium: [240, 340], large: [310, 440] };
 
 function companionBounds() {
   const c = { ...S().settings.companion, pos: store.state.settings.companion.pos }; // window position is per PC

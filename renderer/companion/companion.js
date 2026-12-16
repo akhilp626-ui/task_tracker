@@ -61,9 +61,18 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
+// Todo looks like the signed-in person (Settings → About you), unless they chose a look
+function lookGender() {
+  const c = S.settings.companion || {};
+  if (c.look === 'male' || c.look === 'female') return c.look;
+  const g = (S.settings.profile || {}).gender;
+  return g === 'male' ? 'male' : 'female';
+}
+let loadedGender = null;
 async function loadAvatar() {
   const url = await tt.companion.avatarUrl();
-  await avatar.load(url);
+  loadedGender = lookGender();
+  await avatar.load(url, loadedGender);
   avatar.setProp(propForLevel());
 }
 
@@ -273,7 +282,9 @@ function pickVoice() {
   const want = S.settings.companion.voice;
   return (
     voices.find((v) => v.name === want) ||
-    voices.find((v) => /zira|aria|jenny|female/i.test(v.name) && /^en/i.test(v.lang)) ||
+    (lookGender() === 'male'
+      ? voices.find((v) => /david|guy|mark|ryan|male|daniel|alex/i.test(v.name) && !/female/i.test(v.name) && /^en/i.test(v.lang))
+      : voices.find((v) => /zira|aria|jenny|female|samantha|susan|hazel/i.test(v.name) && /^en/i.test(v.lang))) ||
     voices.find((v) => /^en/i.test(v.lang)) ||
     voices[0]
   );
@@ -330,7 +341,7 @@ function say(text, opts = {}) {
   const v = pickVoice();
   if (v) u.voice = v;
   u.rate = c.rate || 1;
-  u.pitch = c.pitch || 1.1;
+  u.pitch = lookGender() === 'male' && (!c.pitch || c.pitch === 1.15) ? 0.9 : c.pitch || 1.1;
   u.volume = c.volume ?? 1;
   let wordIdx = 0;
   u.onboundary = (ev) => {
@@ -501,7 +512,7 @@ function speakOnly(text) {
   const v = pickVoice();
   if (v) u.voice = v;
   u.rate = c.rate || 1;
-  u.pitch = c.pitch || 1.1;
+  u.pitch = lookGender() === 'male' && (!c.pitch || c.pitch === 1.15) ? 0.9 : c.pitch || 1.1;
   u.onboundary = (ev) => {
     lip.lastBoundary = performance.now();
     const word = (u.text.slice(ev.charIndex).match(/^[\w'’-]+/) || [''])[0];
@@ -688,7 +699,8 @@ tt.onEvent((ev) => {
 
 tt.onState((s) => {
   S = s;
-  avatar.setProp(propForLevel());
+  if (loadedGender && lookGender() !== loadedGender && avatar.model && avatar.model.kind === 'default') loadAvatar();
+  else avatar.setProp(propForLevel());
 });
 tt.companion.onReloadAvatar(() => loadAvatar().then(() => say('How do I look? ✨', { gesture: 'wave', mood: 'happy' })));
 tt.companion.onOpenChat && tt.companion.onOpenChat(openChat);

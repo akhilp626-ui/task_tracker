@@ -199,10 +199,12 @@ function syncTodoDock() {
   let dock = $('#todoDock');
   if (!on) {
     if (dock) dock.classList.add('hidden');
+    document.body.classList.remove('has-dock');
     $('#todoPill') && $('#todoPill').classList.add('hidden');
     return;
   }
   if (!dock) dock = createTodoDock();
+  document.body.classList.toggle('has-dock', !dock.classList.contains('hidden'));
   if (!dock.classList.contains('user-hidden')) dock.classList.remove('hidden');
   ['small', 'medium', 'large'].forEach((sz) => dock.classList.toggle('size-' + sz, S.settings.companion.size === sz));
 }
@@ -539,7 +541,8 @@ function viewUsers() {
   return `<div class="panel"><h3>➕ Add a user</h3>
       <div class="row"><input id="nuEmail" class="input" type="email" placeholder="Email (this is their user name)" style="flex:2;min-width:200px"/>
         <input id="nuName" class="input" placeholder="Full name" style="flex:1;min-width:140px"/>
-        <select id="nuRole"><option value="member">Member</option><option value="manager">Manager</option></select></div>
+        <select id="nuRole"><option value="member">Member</option><option value="manager">Manager</option></select>
+        <select id="nuGender" title="Sets how Todo looks for this person; they can change it in Settings"><option value="">Gender: not set</option><option value="female">Female</option><option value="male">Male</option></select></div>
       <div class="row" style="margin-top:8px"><input id="nuPass" class="input" placeholder="Temporary password (8+ characters)" style="flex:1"/>
         <button class="btn ghost small" data-act="user-genpass">🎲 Generate</button><button class="btn small" data-act="user-add">Add user</button></div>
       <div class="muted" style="font-size:12px;margin-top:6px">Give them the address of this site, their email and the temporary password. They choose their own password when they first sign in.</div>
@@ -815,6 +818,8 @@ function viewSettings() {
 
     <div class="panel"><h3>🧑 ${esc(s.companion.name)}, your companion</h3>
       ${sw('companion.enabled', tt.web ? 'Show Todo' : 'Show on desktop')}
+      ${sel('profile.gender', 'You are', [['', 'Prefer not to say'], ['female', 'Female'], ['male', 'Male']], 'Only used to choose how Todo looks and sounds')}
+      ${sel('companion.look', 'Todo looks', [['auto', 'Like me'], ['female', 'Female'], ['male', 'Male']])}
       ${inp('companion.name', 'Name', 'text')}
       ${sel('companion.personality', 'Personality', [['cheerful', 'Cheerful 😊'], ['calm', 'Calm 😌'], ['sassy', 'Sassy 😏']])}
       ${sel('companion.size', 'Size', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']])}
@@ -881,6 +886,7 @@ function closeDrawer() {
 function renderDrawer() {
   const d = $('#drawer');
   const t = ui.drawer && allTasks().find((x) => x.id === ui.drawer);
+  document.body.classList.toggle('drawer-open', !!t);
   if (!t) {
     d.classList.remove('open');
     return;
@@ -1276,7 +1282,7 @@ async function onContentClick(e) {
     case 'user-genpass': $('#nuPass').value = genPassword(); return;
     case 'user-add': {
       try {
-        const u = await tt.admin.create({ username: $('#nuEmail').value.trim(), name: $('#nuName').value.trim(), role: $('#nuRole').value, password: $('#nuPass').value });
+        const u = await tt.admin.create({ username: $('#nuEmail').value.trim(), name: $('#nuName').value.trim(), role: $('#nuRole').value, gender: $('#nuGender').value, password: $('#nuPass').value });
         toast(`👤 Added ${u.name}. Share their temporary password with them.`);
         $('#nuEmail').value = $('#nuName').value = '';
         return loadUsers();
