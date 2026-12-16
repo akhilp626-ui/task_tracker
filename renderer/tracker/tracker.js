@@ -310,12 +310,29 @@ async function signOut() {
 }
 
 // ---------------- render ----------------
+// The team server is running older code than these screens: say so plainly (new features would fail).
+function serverOutdatedBanner() {
+  let b = document.getElementById('serverOutdated');
+  if (!S.serverOutdated) { if (b) b.remove(); return; }
+  if (!b) {
+    b = document.createElement('div');
+    b.id = 'serverOutdated';
+    b.className = 'server-outdated';
+    b.setAttribute('role', 'status');
+    document.querySelector('.main').prepend(b);
+  }
+  b.innerHTML = has('users')
+    ? '⚠️ The team server is running an older version than these screens, so some features won\'t work. <b>Restart it</b>: stop it with Ctrl+C and run <code>npm run server</code>.'
+    : '⚠️ The team server needs a restart to finish updating, so some features may not work yet. Please tell your administrator.';
+}
+
 function render() {
   if (!S) return;
   applyModeClasses();
   if (tt.web) syncTodoDock();
   applyTheme();
   renderSidebar();
+  serverOutdatedBanner();
   const [title, sub] = VIEWS[ui.view];
   $('#viewTitle').textContent = title;
   $('#viewSub').textContent = sub();

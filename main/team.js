@@ -112,7 +112,7 @@ class TeamClient {
       throw new Error('Your team session has ended. Sign in again in Settings.');
     }
     if (!res.ok) {
-      const err = new Error((data && data.error) || `Server error (${res.status})`);
+      const err = new Error((data && data.error) || (res.status === 404 ? 'This needs a newer team server. Ask your administrator to restart it (npm run server).' : `Server error (${res.status})`));
       err.code = data && data.error;
       throw err;
     }

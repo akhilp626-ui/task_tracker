@@ -25,6 +25,8 @@
     try { data = await res.json(); } catch {}
     if (res.status === 401) { location.href = '/login'; throw new Error('Please sign in.'); }
     if (res.status === 403 && data && data.error === 'PASSWORD_CHANGE_REQUIRED') { location.href = '/login?change=1'; throw new Error('Please change your password.'); }
+    // a 404 with no answer of ours: the server is older than these screens
+    if (res.status === 404 && !(data && data.error)) throw new Error('This needs a newer team server. Ask your administrator to restart it (npm run server).');
     if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
     return data;
   }

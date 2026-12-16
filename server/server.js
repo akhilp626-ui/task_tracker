@@ -2,6 +2,7 @@
 // Serves the same tracker screens used by the desktop app, for browsers and phones.
 //   node server/server.js            (PORT, DATA_DIR, TZ and COOKIE_SECURE can be set in the environment)
 const path = require('path');
+const fs = require('fs');
 const express = require('express');
 const { DB, checkPassword, validatePassword } = require('./db.js');
 const { actions } = require('../main/actions.js');
@@ -76,6 +77,19 @@ function userDirectory(viewer) {
 }
 
 // What one user sees: their personal data, their own/assigned tasks, and the team tasks they may view.
+// Has the code on disk changed since this server started? Then the pages (always read fresh from disk)
+// may ask for things this running copy doesn't know yet, so people are told to restart it.
+const CODE_FILES = () => ['server', 'main', 'renderer/shared'].flatMap((d) => {
+  try { return fs.readdirSync(path.join(ROOT, d)).filter((f) => f.endsWith('.js')).map((f) => path.join(ROOT, d, f)); } catch { return []; }
+});
+const codeStamp = () => Math.max(0, ...CODE_FILES().map((f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } }));
+const STARTED_CODE = codeStamp();
+let outdatedCache = { at: 0, value: false };
+function serverOutdated() {
+  if (Date.now() - outdatedCache.at > 30000) outdatedCache = { at: Date.now(), value: codeStamp() > STARTED_CODE + 1000 };
+  return outdatedCache.value;
+}
+
 function stateFor(u) {
   const personal = db.personal(u.id);
   const users = usersById();
@@ -87,6 +101,7 @@ function stateFor(u) {
     me: { id: u.id, name: u.name, username: u.username, role: u.role, roleName: roleName(u.role), perms: db.perms(u), team: u.team || '', profile: db.publicUser(u).profile },
     users: userDirectory(u),
     web: true,
+    serverOutdated: serverOutdated(),
   };
 }
 
@@ -490,6 +505,9 @@ function broadcastAll(type) {
 setInterval(() => {
   for (const set of streams.values()) for (const res of set) res.write(': ping\n\n');
 }, 25000);
+
+// anything else under /api: a clear answer instead of a bare 404 page
+api.use((req, res) => res.status(404).json({ error: serverOutdated() ? 'The team server is running an older version. Restart it (npm run server) to use this.' : 'Unknown request.' }));
 
 app.use('/api', api);
 
