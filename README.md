@@ -52,6 +52,16 @@ GitHub stores the code; GitHub Pages alone cannot run the server (it only hosts 
 2. On [Render](https://render.com): *New → Blueprint*, pick the repository. It uses `render.yaml` and the `Dockerfile`, asks for your `TZ`, and gives you an https address. Keep the disk: without it the database is wiped on every deploy.
 3. Open the address, sign in as `admin` / `Admin`, set a new password **immediately**, then add your users.
 
+### Cloudflare Workers (free, full team app)
+
+The whole team server runs on Cloudflare's free plan (no card): its database lives in a Durable Object, and reminders run every minute from an alarm.
+
+1. `npx wrangler login` (once; approve in the browser).
+2. `npx wrangler deploy`. It prints the address, e.g. `https://task-tracker.<your-name>.workers.dev`.
+3. Open it, sign in as `admin` / `Admin` and change the password **immediately**, then add your users.
+
+Deploy again after code changes. The time zone for reminders is `TZ` in `wrangler.jsonc`. Live log: `npx wrangler tail task-tracker`.
+
 ### GitHub Pages (free, personal version, no server)
 
 GitHub Pages can host a **personal** version that runs entirely in the browser: tasks, recurring tasks, reminders, timesheet nudges, focus timer, games and Todo all work, and each person's tasks are saved in **their own browser** (export a backup in Settings). There is no sign-in, team, assigning or dashboard: those need the team server above.
