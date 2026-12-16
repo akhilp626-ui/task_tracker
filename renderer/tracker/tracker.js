@@ -32,13 +32,7 @@ const VIEWS = {
 (async function init() {
   S = await tt.getState();
   ui.lastXp = S.game.xp;
-  if (S.web) {
-    document.body.classList.add('web');
-    if (S.me.role === 'admin') document.body.classList.add('is-admin');
-    $('#meName').textContent = S.me.name;
-    $('#meRole').textContent = ROLE_NAMES[S.me.role] + ' · ' + S.me.username;
-    $('#logoutBtn').addEventListener('click', () => tt.logout());
-  }
+  $('#logoutBtn').addEventListener('click', signOut);
   tt.onState((s) => {
     S = s;
     render();
@@ -266,10 +260,33 @@ function createTodoDock() {
   return dock;
 }
 
+// S.web: signed in to a team server (browser, phone or Windows app). tt.web: running in a browser.
+function applyModeClasses() {
+  document.body.classList.toggle('team', !!S.web);
+  document.body.classList.toggle('is-admin', !!(S.web && S.me.role === 'admin'));
+  document.body.classList.toggle('web', !!tt.web);
+  if (S.web) {
+    $('#meName').textContent = S.me.name;
+    $('#meRole').textContent = ROLE_NAMES[S.me.role] + ' · ' + S.me.username;
+    $('#logoutBtn').title = tt.web ? 'Sign out' : 'Disconnect from the team server';
+  } else if (['assigned', 'team', 'users'].includes(ui.view)) ui.view = 'today';
+}
+
+async function signOut() {
+  if (!tt.web && !confirm('Disconnect from the team server? Your own tasks on this PC come back, and you can sign in again any time in Settings.')) return;
+  try {
+    await tt.logout();
+    toast('👋 Disconnected. Showing the tasks saved on this PC.');
+  } catch (e) {
+    toast('⚠️ ' + e.message);
+  }
+}
+
 // ---------------- render ----------------
 function render() {
   if (!S) return;
-  if (S.web) syncTodoDock();
+  applyModeClasses();
+  if (tt.web) syncTodoDock();
   applyTheme();
   renderSidebar();
   const [title, sub] = VIEWS[ui.view];
@@ -459,6 +476,31 @@ function viewTeam() {
     <span class="muted" style="font-size:12px">${S.me.role === 'member' ? 'You see your own tasks and the ones you gave to others.' : 'You can see every task in the team.'} Assign with <b>&gt;name</b> in quick add.</span></div>`;
   const ids = Object.keys(byPerson).sort((a, b) => (a === S.me.id ? -1 : b === S.me.id ? 1 : userName(a).localeCompare(userName(b))));
   return picker + (ids.map((id) => group(userName(id), sortTasks(byPerson[id]), '👤')).join('') || empty('👥', 'No open team tasks', 'Give someone a task: open a task and choose <b>Assigned to</b>, or type <b>&gt;name</b> in quick add.'));
+}
+
+// ---------------- Windows app: sign in to a team server ----------------
+function teamStatusRow() {
+  const st = (S.teamConn || {}).status;
+  const label = st === 'offline' ? '🟠 Offline: showing the last copy, changes need a connection' : '🟢 Connected: live updates and reminders from the team server';
+  return `<div class="field"><label>Connection<small>${label}</small></label></div>`;
+}
+
+function teamSignInPanel() {
+  const tc = S.teamConn || {};
+  if (ui.teamStep === 'newpass') {
+    return `<div class="panel"><h3>👥 Team server</h3>
+      <div class="muted" style="font-size:13px;margin-bottom:8px">Welcome! Please choose your own password before you continue.</div>
+      <div class="row"><input id="tmNew1" class="input" type="password" placeholder="New password (8+ characters)" autocomplete="new-password" style="flex:1"/>
+        <input id="tmNew2" class="input" type="password" placeholder="Repeat it" autocomplete="new-password" style="flex:1"/>
+        <button class="btn small" data-act="team-newpass">Save</button></div></div>`;
+  }
+  return `<div class="panel"><h3>👥 Team server</h3>
+    <div class="muted" style="font-size:13px;margin-bottom:8px">Sign in to your team's Task Tracker server to share tasks, assign work, and get team reminders here and from ${esc(S.settings.companion.name)}. The tasks saved on this PC stay here and come back if you disconnect.</div>
+    <div class="row"><input id="tmUrl" class="input" placeholder="Server address, e.g. https://tasks.example.com" value="${esc(tc.url || '')}" style="flex:1;min-width:220px"/></div>
+    <div class="row" style="margin-top:8px"><input id="tmUser" class="input" placeholder="User name (your email)" autocomplete="username" value="${esc(tc.username || '')}" style="flex:1"/>
+      <input id="tmPass" class="input" type="password" placeholder="Password" autocomplete="current-password" style="flex:1"/>
+      <button class="btn small" data-act="team-connect">Sign in</button></div>
+  </div>`;
 }
 
 let adminUsers = null;
@@ -723,18 +765,18 @@ function viewSettings() {
   const themes = [['auto', 'Auto (Windows)'], ['light', 'Light'], ['dark', 'Dark'], ['ocean', 'Ocean']];
   themes.push(['sunset', lvl >= 6 ? 'Sunset' : 'Sunset 🔒 Lv 6'], ['forest', lvl >= 8 ? 'Forest' : 'Forest 🔒 Lv 8']);
   const account = S.web ? `<div class="panel"><h3>🔐 Account</h3>
-      <div class="field"><label>Signed in as<small>${esc(S.me.username)} · ${ROLE_NAMES[S.me.role]}</small></label><button class="btn ghost small" data-act="logout">Sign out</button></div>
+      <div class="field"><label>Signed in as<small>${esc(S.me.username)} · ${ROLE_NAMES[S.me.role]}${tt.web ? '' : ' · ' + esc((S.teamConn || {}).url || '')}</small></label><button class="btn ghost small" data-act="logout">${tt.web ? 'Sign out' : 'Disconnect'}</button></div>
       <div class="field" style="display:block"><label>Change password</label>
         <div class="row"><input id="pwCur" class="input" type="password" placeholder="Current" autocomplete="current-password" style="flex:1"/><input id="pwNew" class="input" type="password" placeholder="New (8+ characters)" autocomplete="new-password" style="flex:1"/><button class="btn small" data-act="change-pass">Save</button></div></div>
-      <div class="field"><label>Phone & browser notifications<small>Reminders pop up while Task Tracker is open in a tab or installed app</small></label><button class="btn small" data-act="test-notify">Turn on</button></div>
-    </div>` : '';
+      ${tt.web ? '<div class="field"><label>Phone & browser notifications<small>Reminders pop up while Task Tracker is open in a tab or installed app</small></label><button class="btn small" data-act="test-notify">Turn on</button></div>' : teamStatusRow()}
+    </div>` : tt.web ? '' : teamSignInPanel();
   return `<div class="settings">
     ${account}
     <div class="panel"><h3>🎨 Look & feel</h3>
       ${sel('theme', 'Theme', themes)}
       ${inp('dailyGoal', 'Daily goal', 'number', 'Tasks per day', 'min="1" max="50"')}
       ${sw('sound', 'Sounds', 'Soft chime when you finish tasks')}
-      ${S.web ? '' : sw('startWithWindows', 'Start with Windows', 'Works in the installed app')}
+      ${tt.web ? '' : sw('startWithWindows', 'Start with Windows', 'Works in the installed app')}
     </div>
 
     <div class="panel"><h3>🕒 Timesheet reminders</h3>
@@ -763,7 +805,7 @@ function viewSettings() {
     </div>
 
     <div class="panel"><h3>🧑 ${esc(s.companion.name)}, your companion</h3>
-      ${sw('companion.enabled', S.web ? 'Show Todo' : 'Show on desktop')}
+      ${sw('companion.enabled', tt.web ? 'Show Todo' : 'Show on desktop')}
       ${inp('companion.name', 'Name', 'text')}
       ${sel('companion.personality', 'Personality', [['cheerful', 'Cheerful 😊'], ['calm', 'Calm 😌'], ['sassy', 'Sassy 😏']])}
       ${sel('companion.size', 'Size', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']])}
@@ -977,7 +1019,7 @@ function handleEvent(ev) {
     burst(50);
   } else if (ev.type === 'start-focus') {
     startFocus(ev.taskId);
-  } else if (ev.type === 'alert' && S.web) {
+  } else if (ev.type === 'alert' && tt.web) {
     const a = ev.alert;
     toast(`${a.title}${a.body ? ' · ' + a.body : ''}`, a.taskId ? 'Open' : undefined, a.taskId ? () => openDrawer(a.taskId) : undefined);
     chime();
@@ -1125,7 +1167,40 @@ async function onContentClick(e) {
   switch (a) {
     case 'ticket-open': e.stopPropagation(); return tt.openUrl(el.dataset.url);
     case 'subtoggle': return act('toggleSubtask', { id, subId: el.dataset.sub });
-    case 'logout': return tt.logout();
+    case 'logout': return signOut();
+    case 'team-connect': {
+      const url = $('#tmUrl').value.trim();
+      const user = $('#tmUser').value.trim();
+      const pw = $('#tmPass').value;
+      if (!url || !user || !pw) return toast('⚠️ Enter the server address, your user name and password');
+      el.disabled = true;
+      try {
+        const r = await tt.team.connect(url, user, pw);
+        if (r.mustChange) {
+          ui.teamPw = pw; // kept in memory only for the next step
+          ui.teamStep = 'newpass';
+          return render();
+        }
+        ui.teamStep = null;
+        toast(`👥 Signed in as ${r.name}. You're now working with your team.`);
+        return setView('today');
+      } catch (err) {
+        el.disabled = false;
+        return toast('⚠️ ' + err.message);
+      }
+    }
+    case 'team-newpass': {
+      if ($('#tmNew1').value !== $('#tmNew2').value) return toast('⚠️ The new passwords do not match');
+      try {
+        await tt.changePassword(ui.teamPw, $('#tmNew1').value);
+        ui.teamPw = null;
+        ui.teamStep = null;
+        toast("🔐 Password saved. You're now working with your team.");
+        return setView('today');
+      } catch (err) {
+        return toast('⚠️ ' + err.message);
+      }
+    }
     case 'change-pass': {
       try {
         await tt.changePassword($('#pwCur').value, $('#pwNew').value);

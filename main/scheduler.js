@@ -19,12 +19,14 @@ class Scheduler {
   }
 
   start() {
+    this.stop();
     this.tick();
     this.timer = setInterval(() => this.tick(), 20000);
   }
 
   stop() {
     clearInterval(this.timer);
+    this.timer = null;
   }
 
   tick() {

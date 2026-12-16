@@ -11,6 +11,7 @@ const { pathToFileURL } = require('url');
 const { Store } = require('./store.js');
 const { actions, NO_UNDO, clone } = require('./actions.js');
 const { Scheduler } = require('./scheduler.js');
+const { TeamClient } = require('./team.js');
 const ai = require('./ai.js');
 const T = require('../renderer/shared/time.js');
 const P = require('../renderer/shared/parse.js');
@@ -38,6 +39,7 @@ app.setAppUserModelId(app.isPackaged ? 'com.tasktracker.todo' : process.execPath
 
 let store;
 let scheduler;
+let team; // connection to the team server (when signed in)
 let trackerWin = null;
 let companionWin = null;
 let quickWin = null;
@@ -47,10 +49,17 @@ const undoStack = [];
 const selftestLog = [];
 
 // ---------- helpers ----------
+const teamMode = () => !!(team && team.connected);
+// The data the windows show: the team's (when signed in to a team server) or this PC's own.
+function S() {
+  return teamMode() && team.state ? team.state : store.state;
+}
+
 function publicState() {
-  const s = clone(store.state);
-  s.settings.ai.hasKey = !!store.state.settings.ai.apiKeyEnc;
+  const s = clone(S());
+  s.settings.ai = { ...(s.settings.ai || {}), model: store.state.settings.ai.model, hasKey: !!store.state.settings.ai.apiKeyEnc };
   delete s.settings.ai.apiKeyEnc;
+  s.teamConn = team ? team.info() : { connected: false };
   return s;
 }
 
@@ -66,7 +75,23 @@ function broadcastState() {
   broadcast('state', publicState());
 }
 
+// for clicks on toasts and the tray: show problems instead of failing silently
+function safeRun(name, payload) {
+  Promise.resolve()
+    .then(() => runAction(name, payload))
+    .catch((e) => notify({ kind: 'error', title: '⚠️ Could not do that', body: e.message, mood: 'worried', gesture: 'shrug' }));
+}
+
+async function runTeamAction(name, payload) {
+  const r = await team.action(name, payload);
+  broadcastState();
+  for (const ev of r.events || []) broadcast('event', ev);
+  if (name === 'setSettings') applySettings();
+  return r.result;
+}
+
 function runAction(name, payload) {
+  if (teamMode()) return runTeamAction(name, payload);
   const fn = actions[name];
   if (!fn) throw new Error('Unknown action ' + name);
   if (!NO_UNDO.has(name)) {
@@ -117,7 +142,7 @@ function showToast(alert) {
     .join('')}</actions>
 </toast>`;
   try {
-    const n = new Notification({ toastXml, icon: ICON, silent: !store.state.settings.sound });
+    const n = new Notification({ toastXml, icon: ICON, silent: !S().settings.sound });
     n.on('click', () => handleAlertAction({ type: 'open', id: alert.taskId || null }));
     n.show();
   } catch (err) {
@@ -128,11 +153,15 @@ function showToast(alert) {
 function notify(alert) {
   alert.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   alert.at = new Date().toISOString();
-  store.state.notifications.unshift({ id: alert.id, at: alert.at, title: alert.title, body: alert.body, kind: alert.kind });
-  store.state.notifications = store.state.notifications.slice(0, 50);
-  store.save();
+  if (!teamMode()) {
+    // the team server keeps its own notification list
+    store.state.notifications.unshift({ id: alert.id, at: alert.at, title: alert.title, body: alert.body, kind: alert.kind });
+    store.state.notifications = store.state.notifications.slice(0, 50);
+    store.save();
+  }
+  if (!alert.say) alert.say = String(alert.title || '').replace(/^\W+\s*/, '') + (alert.body ? ': ' + alert.body : '');
   showToast(alert);
-  if (companionWin && !companionWin.isDestroyed() && store.state.settings.companion.enabled) {
+  if (companionWin && !companionWin.isDestroyed() && S().settings.companion.enabled) {
     if (!companionWin.isVisible()) showCompanion(true);
     companionWin.webContents.send('companion:alert', alert);
   }
@@ -144,19 +173,19 @@ function handleAlertAction(action) {
   if (!action) return;
   switch (action.type) {
     case 'task-done':
-      if (store.state.tasks.find((t) => t.id === action.id)) runAction('setStatus', { id: action.id, status: 'done' });
+      if (S().tasks.find((t) => t.id === action.id)) safeRun('setStatus', { id: action.id, status: 'done' });
       break;
     case 'task-snooze':
-      if (store.state.tasks.find((t) => t.id === action.id)) runAction('snoozeTask', { id: action.id, minutes: action.minutes || 10 });
+      if (S().tasks.find((t) => t.id === action.id)) safeRun('snoozeTask', { id: action.id, minutes: action.minutes || 10 });
       break;
     case 'timesheet-done':
-      runAction('markTimesheet', { kind: action.kind || 'daily' });
+      safeRun('markTimesheet', { kind: action.kind || 'daily' });
       break;
     case 'timesheet-snooze':
-      runAction('snoozeTimesheet', { minutes: action.minutes || 15 });
+      safeRun('snoozeTimesheet', { minutes: action.minutes || 15 });
       break;
     case 'timesheet-open': {
-      const url = store.state.settings.timesheet.url;
+      const url = S().settings.timesheet.url;
       if (url && /^https?:\/\//i.test(url)) shell.openExternal(url);
       else openTracker('timesheet');
       break;
@@ -237,10 +266,10 @@ function openTracker(view, taskId) {
   }
 }
 
-const SIZES = { small: [300, 420], medium: [360, 520], large: [450, 640] };
+const SIZES = { small: [230, 330], medium: [290, 410], large: [370, 520] };
 
 function companionBounds() {
-  const c = store.state.settings.companion;
+  const c = { ...S().settings.companion, pos: store.state.settings.companion.pos }; // window position is per PC
   const [w, h] = SIZES[c.size] || SIZES.medium;
   const area = screen.getPrimaryDisplay().workArea;
   let x = area.x + area.width - w - 10;
@@ -273,7 +302,7 @@ function createCompanion() {
   companionWin.loadFile(path.join(ROOT, 'renderer', 'companion', 'index.html'));
   watchConsole(companionWin, 'companion');
   companionWin.once('ready-to-show', () => {
-    if (store.state.settings.companion.enabled) showCompanion(true);
+    if (S().settings.companion.enabled) showCompanion(true);
   });
 }
 
@@ -307,7 +336,7 @@ function hideCompanionFor(minutes) {
   if (!companionWin) return;
   companionWin.hide();
   clearTimeout(hideTimer);
-  if (minutes) hideTimer = setTimeout(() => store.state.settings.companion.enabled && showCompanion(true), minutes * 60000);
+  if (minutes) hideTimer = setTimeout(() => S().settings.companion.enabled && showCompanion(true), minutes * 60000);
 }
 
 function createQuickAdd() {
@@ -347,28 +376,28 @@ function buildTray() {
   tray = new Tray(trayIcon());
   tray.setToolTip('Task Tracker');
   const refresh = () => {
-    const s = store.state.settings;
+    const s = S().settings;
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: 'Open Task Tracker', click: () => openTracker() },
         { label: 'Quick add task…   Ctrl+Shift+Space', click: () => createQuickAdd() },
         { type: 'separator' },
-        { label: '🕒 Timesheet updated today', click: () => runAction('markTimesheet', { kind: 'daily' }) },
-        { label: '🗓️ Weekly timesheet submitted', click: () => runAction('markTimesheet', { kind: 'weekly' }) },
+        { label: '🕒 Timesheet updated today', click: () => safeRun('markTimesheet', { kind: 'daily' }) },
+        { label: '🗓️ Weekly timesheet submitted', click: () => safeRun('markTimesheet', { kind: 'weekly' }) },
         { type: 'separator' },
         {
           label: `Show ${s.companion.name}`,
           type: 'checkbox',
           checked: s.companion.enabled,
           click: (item) => {
-            runAction('setSettings', { companion: { enabled: item.checked } });
+            safeRun('setSettings', { companion: { enabled: item.checked } });
           },
         },
         {
           label: 'Do not disturb',
           type: 'checkbox',
           checked: s.dnd,
-          click: (item) => runAction('setSettings', { dnd: item.checked }),
+          click: (item) => safeRun('setSettings', { dnd: item.checked }),
         },
         { type: 'separator' },
         { label: 'Quit', click: () => { quitting = true; app.quit(); } },
@@ -381,7 +410,7 @@ function buildTray() {
 }
 
 function applySettings() {
-  const s = store.state.settings;
+  const s = S().settings;
   if (tray && tray.refresh) tray.refresh();
   if (companionWin && !companionWin.isDestroyed()) {
     if (s.companion.enabled && !companionWin.isVisible()) showCompanion(true);
@@ -415,7 +444,12 @@ function startCursorFeed() {
 function registerIpc() {
   ipcMain.handle('state:get', () => publicState());
   ipcMain.handle('action', (_e, name, payload) => runAction(name, payload));
-  ipcMain.handle('undo', () => {
+  ipcMain.handle('undo', async () => {
+    if (teamMode()) {
+      const ok = await team.undo();
+      broadcastState();
+      return ok;
+    }
     const prev = undoStack.pop();
     if (!prev) return false;
     const key = store.state.settings.ai.apiKeyEnc;
@@ -426,6 +460,24 @@ function registerIpc() {
     return true;
   });
   ipcMain.handle('alert:action', (_e, action) => handleAlertAction(action));
+
+  // team server
+  ipcMain.handle('team:connect', async (_e, { url, username, password }) => {
+    const r = await team.login(url, username, password);
+    if (!r.mustChange) enterTeamMode();
+    return { mustChange: r.mustChange, name: r.user.name };
+  });
+  ipcMain.handle('team:password', async (_e, { current, next }) => {
+    await team.changePassword(current, next);
+    enterTeamMode();
+    return true;
+  });
+  ipcMain.handle('team:logout', async () => {
+    await team.logout();
+    leaveTeamMode();
+    return true;
+  });
+  ipcMain.handle('team:admin', (_e, { method, path: p, body }) => team.admin(method, p, body));
 
   ipcMain.on('app:open-tracker', (_e, { view, taskId } = {}) => openTracker(view, taskId));
   ipcMain.on('app:open-url', (_e, url) => {
@@ -451,12 +503,13 @@ function registerIpc() {
       filters: [{ name: 'JSON', extensions: ['json'] }],
     });
     if (!filePath) return false;
-    const data = clone(store.state);
+    const data = clone(S());
     data.settings.ai.apiKeyEnc = '';
     fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
     return true;
   });
   ipcMain.handle('app:import', async () => {
+    if (teamMode()) throw new Error('Import works only for the data on this PC. Disconnect from the team server first.');
     const { filePaths } = await dialog.showOpenDialog(trackerWin, {
       title: 'Import backup',
       filters: [{ name: 'JSON', extensions: ['json'] }],
@@ -484,7 +537,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('ai:chat', async (_e, history) => {
-    const s = store.state;
+    const s = S();
     const now = new Date();
     const open = s.tasks.filter((t) => t.status !== 'done');
     const lines = open
@@ -547,10 +600,10 @@ function registerIpc() {
     return true;
   });
   ipcMain.handle('companion:avatar-url', () => {
-    const f = store.state.settings.companion.vrmFile;
+    const f = S().settings.companion.vrmFile;
     if (!f) return null;
     const p = path.join(app.getPath('userData'), f);
-    return fs.existsSync(p) ? pathToFileURL(p).href + '?v=' + (store.state.settings.companion.vrmVersion || 0) : null;
+    return fs.existsSync(p) ? pathToFileURL(p).href + '?v=' + (S().settings.companion.vrmVersion || 0) : null;
   });
 }
 
@@ -618,17 +671,56 @@ async function runSelfTest() {
   app.quit();
 }
 
+// ---------- team mode ----------
+function enterTeamMode() {
+  if (scheduler) scheduler.stop(); // the team server sends the reminders
+  broadcastState();
+  applySettings();
+}
+
+function leaveTeamMode() {
+  if (scheduler && !SELFTEST) scheduler.start();
+  broadcastState();
+  applySettings();
+}
+
+function createTeamClient() {
+  const canEncrypt = () => safeStorage.isEncryptionAvailable();
+  team = new TeamClient({
+    dir: app.getPath('userData'),
+    encrypt: (s) => (canEncrypt() ? 'enc:' + safeStorage.encryptString(s).toString('base64') : ''), // never stored in plain text
+    decrypt: (s) => {
+      try {
+        return s && s.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(s.slice(4), 'base64')) : '';
+      } catch {
+        return '';
+      }
+    },
+    onState: () => { broadcastState(); applySettings(); },
+    onAlert: (alert) => notify(alert),
+    onStatus: (status, info) => {
+      if (status === 'signed-out') {
+        leaveTeamMode();
+        if (info !== 'quiet') notify({ kind: 'team', title: '👥 Signed out of the team server', body: 'Sign in again in Settings → Team server.', mood: 'worried', gesture: 'shrug' });
+      } else broadcastState();
+    },
+  });
+  team.load();
+}
+
 // ---------- start ----------
 app.whenReady().then(() => {
   store = new Store(app.getPath('userData'));
   store.load();
+  createTeamClient();
   registerIpc();
   createTracker(!process.argv.includes('--hidden'));
   createCompanion();
   buildTray();
   startCursorFeed();
   scheduler = new Scheduler(store, notify);
-  if (!SELFTEST) scheduler.start();
+  if (teamMode()) team.start().catch(() => team.listen()); // shows the offline copy until the server answers
+  else if (!SELFTEST) scheduler.start();
   if (!globalShortcut.register('CommandOrControl+Shift+Space', () => (quickWin ? quickWin.close() : createQuickAdd()))) {
     console.warn('Quick-add hotkey is in use by another app.');
   }
@@ -644,5 +736,6 @@ app.on('window-all-closed', (e) => {
 app.on('before-quit', () => {
   quitting = true;
   if (store) store.flush();
+  if (team) team.stop();
   globalShortcut.unregisterAll();
 });

@@ -6,7 +6,7 @@ It comes in three forms:
 
 | | What it is | Data |
 |---|---|---|
-| **Windows app** | Electron app; Todo lives on your desktop | Single user, saved on the PC |
+| **Windows app** | Electron app; Todo lives on your desktop | On the PC, or the team's data after signing in to the team server (Settings → Team server) |
 | **Web app** | `server/` serves the tracker to any browser, with Todo in the corner | Shared team database on the server |
 | **Phone app** | The web app installed to the home screen (Android: browser menu → *Install app*; iPhone: Share → *Add to Home Screen*) | Same as the web app |
 
@@ -26,6 +26,14 @@ Open http://localhost:8080 and sign in as **admin** with password **Admin**. You
 - Todo understands team questions too: "what's assigned to me", "what is ravi working on", "add Check logs >ravi tomorrow".
 
 Settings (environment variables): `PORT` (default 8080), `DATA_DIR` (default `./data`, holds `tracker.db`), `TZ` (time zone used for reminder times, e.g. `Asia/Kolkata`), `COOKIE_SECURE=true` when served over https. Needs Node.js 22.13 or newer (it uses Node's built-in SQLite).
+
+### Windows app with the team server
+
+In the Windows app open **Settings → 👥 Team server**, enter the server address, your email and password, and sign in (first time: choose your own password). The app then shows the team's tasks, Assigned to me, Team and (for the admin) Users & roles, and Todo on the desktop announces assignments and the server's reminders. The tasks saved on the PC are kept and come back when you disconnect (sidebar ⏻ or Settings → Account → Disconnect).
+
+- The session is stored encrypted with Windows' own protection; your password is never saved.
+- Plain `http://` addresses are only accepted for this PC or a private network; use `https://` for anything on the internet.
+- If the server can't be reached, the app shows the last copy of the team's tasks; changes need a connection.
 
 ## Put it online (GitHub + hosting)
 

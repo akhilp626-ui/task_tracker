@@ -30,7 +30,7 @@ const DEFAULT_SETTINGS = {
     enabled: true,
     name: 'Todo',
     personality: 'cheerful', // cheerful | calm | sassy
-    size: 'medium',
+    size: 'small',
     voice: '',
     rate: 1,
     pitch: 1.15,

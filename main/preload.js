@@ -26,6 +26,19 @@ contextBridge.exposeInMainWorld('tt', {
   emit: (event) => ipcRenderer.send('app:emit', event), // broadcast an event to all windows
   alertAction: (action) => ipcRenderer.invoke('alert:action', action),
 
+  // team server (same calls the web version offers)
+  team: {
+    connect: (url, username, password) => ipcRenderer.invoke('team:connect', { url, username, password }),
+  },
+  logout: () => ipcRenderer.invoke('team:logout'),
+  changePassword: (current, next) => ipcRenderer.invoke('team:password', { current, next }),
+  admin: {
+    users: () => ipcRenderer.invoke('team:admin', { method: 'GET', path: '/api/admin/users' }),
+    create: (u) => ipcRenderer.invoke('team:admin', { method: 'POST', path: '/api/admin/users', body: u }),
+    update: (id, patch) => ipcRenderer.invoke('team:admin', { method: 'PATCH', path: '/api/admin/users/' + encodeURIComponent(id), body: patch }),
+    resetPassword: (id, password) => ipcRenderer.invoke('team:admin', { method: 'POST', path: `/api/admin/users/${encodeURIComponent(id)}/password`, body: { password } }),
+  },
+
   // AI
   aiChat: (history) => ipcRenderer.invoke('ai:chat', history),
   aiSetKey: (key) => ipcRenderer.invoke('ai:set-key', key),
