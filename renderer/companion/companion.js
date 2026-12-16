@@ -69,9 +69,11 @@ function lookGender() {
   return g === 'male' ? 'male' : 'female';
 }
 // which built-in character: the bear (default), the anime person, or the office or casual person
+// built-in VRM avatars (CC0, 100 Avatars by Polygonal Mind; see assets/avatars/CREDITS.md)
+const BUILTIN_VRM = { teddy: 'teddy.vrm', polybot: 'polybot.vrm', astronaut: 'astronaut.vrm', olivia: 'olivia.vrm', penguin: 'penguin.vrm' };
 const lookStyle = () => {
   const c = (S.settings.companion || {}).character;
-  return ['anime', 'office', 'casual'].includes(c) ? c : 'bear';
+  return ['anime', 'office', 'casual'].includes(c) || BUILTIN_VRM[c] ? c : 'bear';
 };
 const lookKey = () => {
   const c = S.settings.companion || {};
@@ -79,7 +81,8 @@ const lookKey = () => {
 };
 let loadedGender = null;
 async function loadAvatar() {
-  const url = await tt.companion.avatarUrl();
+  let url = await tt.companion.avatarUrl(); // your own uploaded avatar comes first
+  if (!url && BUILTIN_VRM[lookStyle()]) url = new URL('../../assets/avatars/' + BUILTIN_VRM[lookStyle()], location.href).href;
   loadedGender = lookKey();
   await avatar.load(url, lookGender(), lookStyle());
   avatar.setProp(propForLevel());

@@ -1188,7 +1188,7 @@ function viewSettings() {
     <div class="panel"><h3>🧑 ${esc(s.companion.name)}, your companion</h3>
       ${sw('companion.enabled', tt.web ? 'Show Todo' : 'Show on desktop')}
       ${sel('profile.gender', 'You are', [['', 'Prefer not to say'], ['female', 'Female'], ['male', 'Male']], 'Only used to choose how Todo looks and sounds')}
-      ${sel('companion.character', `${esc(s.companion.name)} is a`, [['bear', '🐻 Bear'], ['anime', '✨ Anime'], ['office', '💼 Office'], ['casual', '🧥 Casual']])}
+      ${sel('companion.character', `${esc(s.companion.name)} is a`, [['bear', '🐻 Bear'], ['anime', '✨ Anime'], ['office', '💼 Office'], ['casual', '🧥 Casual'], ['teddy', '🧸 Teddy (3D)'], ['polybot', '🤖 Polybot (3D)'], ['astronaut', '🧑‍🚀 Astronaut (3D)'], ['olivia', '👩 Olivia (3D)'], ['penguin', '🐧 Penguin (3D)']])}
       ${sel('companion.look', `${esc(s.companion.name)} looks`, [['auto', 'Like me'], ['female', 'Female'], ['male', 'Male']])}
       ${inp('companion.name', 'Name', 'text')}
       ${sel('companion.personality', 'Personality', [['cheerful', 'Cheerful 😊'], ['calm', 'Calm 😌'], ['sassy', 'Sassy 😏']])}

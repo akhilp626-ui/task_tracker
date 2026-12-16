@@ -980,6 +980,7 @@ export class Avatar {
   }
 
   async load(url, gender, style = 'bear') {
+    const seq = (this.loadSeq = (this.loadSeq || 0) + 1);
     this.dispose();
     let model = null;
     if (url) {
@@ -987,6 +988,11 @@ export class Avatar {
         model = await this.loadModel(url);
       } catch (err) {
         console.warn('Could not load the 3D avatar, using the built-in one:', err.message);
+      }
+      // a newer load started while this file was downloading: drop this one
+      if (seq !== this.loadSeq) {
+        if (model && (model.vrm || model.kind === 'glb')) VRMUtils.deepDispose(model.root);
+        return null;
       }
     }
     if (!model) model = style === 'anime' ? buildDefaultCharacter(gender) : style === 'office' || style === 'casual' ? buildOfficeCharacter(gender, style) : buildBearCharacter(gender);
