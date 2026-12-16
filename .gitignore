@@ -5,3 +5,7 @@ data/
 .env
 .claude/settings.local.json
 tools/cloudflared.exe
+cloudflare/public/
+.wrangler/
+.dev.vars
+pages/

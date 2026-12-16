@@ -14,7 +14,9 @@ const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.env.PORT) || 8080;
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 const COOKIE = 'tt_session';
-const db = new DB(path.join(DATA_DIR, 'tracker.db'));
+// On Cloudflare (cloudflare/worker.js) the database is the Durable Object's own SQLite storage.
+const ON_CLOUDFLARE = !!globalThis.__TT_DB_DRIVER;
+const db = new DB(globalThis.__TT_DB_DRIVER || path.join(DATA_DIR, 'tracker.db'));
 
 const app = express();
 app.set('trust proxy', 1);
@@ -532,6 +534,7 @@ api.get('/stream', (req, res) => {
   set.add(res);
   streams.set(req.user.id, set);
   req.on('close', () => set.delete(res));
+  keepStreamsAlive();
 });
 function sendTo(userId, type, data) {
   for (const res of streams.get(userId) || []) res.write(`event: ${type}\ndata: ${JSON.stringify(data || {})}\n\n`);
@@ -542,9 +545,21 @@ function broadcastChange(fromUserId) {
 function broadcastAll(type) {
   for (const uid of streams.keys()) sendTo(uid, type, {});
 }
-setInterval(() => {
-  for (const set of streams.values()) for (const res of set) res.write(': ping\n\n');
-}, 25000);
+// A ping every 25 s keeps open streams from timing out. The timer runs only while someone is
+// connected, so on Cloudflare the server can sleep when nobody has the app open.
+let pingTimer = null;
+const openStreams = () => [...streams.values()].reduce((n, set) => n + set.size, 0);
+function keepStreamsAlive() {
+  if (pingTimer) return;
+  pingTimer = setInterval(() => {
+    if (!openStreams()) {
+      clearInterval(pingTimer);
+      pingTimer = null;
+      return;
+    }
+    for (const set of streams.values()) for (const res of set) res.write(': ping\n\n');
+  }, 25000);
+}
 
 // anything else under /api: a clear answer instead of a bare 404 page
 api.use((req, res) => res.status(404).json({ error: serverOutdated() ? 'The team server is running an older version. Restart it (npm run server) to use this.' : 'Unknown request.' }));
@@ -576,7 +591,7 @@ function reminderTick() {
     mailRoutes.checkAll().finally(() => { mailChecking = false; });
   }
 }
-setInterval(reminderTick, 30000);
+if (!ON_CLOUDFLARE) setInterval(reminderTick, 30000); // on Cloudflare a Durable Object alarm runs it every minute
 
 // ---------------- pages ----------------
 const noCache = (res) => res.set('Cache-Control', 'no-cache');

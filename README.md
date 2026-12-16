@@ -52,6 +52,17 @@ GitHub stores the code; GitHub Pages alone cannot run the server (it only hosts 
 2. On [Render](https://render.com): *New → Blueprint*, pick the repository. It uses `render.yaml` and the `Dockerfile`, asks for your `TZ`, and gives you an https address. Keep the disk: without it the database is wiped on every deploy.
 3. Open the address, sign in as `admin` / `Admin`, set a new password **immediately**, then add your users.
 
+### GitHub Pages (free, personal version, no server)
+
+GitHub Pages can host a **personal** version that runs entirely in the browser: tasks, recurring tasks, reminders, timesheet nudges, focus timer, games and Todo all work, and each person's tasks are saved in **their own browser** (export a backup in Settings). There is no sign-in, team, assigning or dashboard: those need the team server above.
+
+1. Create a **public** repository on GitHub (Pages is free for public repositories) and push this folder to it.
+2. In the repository: *Settings → Pages → Build and deployment → Source: GitHub Actions*.
+3. The workflow `.github/workflows/pages.yml` runs `node tools/build-pages.js` and publishes it on every push to `master`. The address is `https://<your-user>.github.io/<repository>/`.
+4. On a phone, open the address and choose *Add to Home Screen* to use it like an app (it also works offline).
+
+Reminders appear while the page is open (as a tab, or the home-screen app in front). To try the build locally: `node tools/build-pages.js`, then serve the `pages` folder.
+
 ### Cloudflare Tunnel (server stays on your PC)
 
 To use your own domain on Cloudflare without a hosting provider, run the server on an always-on PC and let Cloudflare carry the traffic:

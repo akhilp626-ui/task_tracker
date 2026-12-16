@@ -1,0 +1,20 @@
+// Task Tracker on Cloudflare Workers: `npx wrangler deploy` (see README, "Free hosting on Cloudflare").
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "task-tracker",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-01",
+  "build": { "command": "node cloudflare/build.js" },
+  "assets": { "directory": "cloudflare/public" },
+  "durable_objects": {
+    "bindings": [{ "name": "TRACKER", "class_name": "TrackerServer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TrackerServer"] }],
+  "vars": {
+    // the team's time zone: reminder times, "today" and recurring tasks follow it
+    "TZ": "Asia/Kolkata"
+  },
+  // Node's module folder names, used by the server only to build file paths (Workers have no such folders)
+  "define": { "__dirname": "\"/app/server\"", "__filename": "\"/app/server/index.js\"" },
+  "observability": { "enabled": true }
+}

@@ -20,7 +20,8 @@
   },
   "devDependencies": {
     "electron": "*",
-    "electron-builder": "*"
+    "electron-builder": "*",
+    "wrangler": "^4.174.0"
   },
   "build": {
     "appId": "com.tasktracker.todo",

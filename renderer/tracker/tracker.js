@@ -233,7 +233,7 @@ function createTodoDock() {
   const dock = document.createElement('div');
   dock.id = 'todoDock';
   dock.className = 'todo-dock';
-  dock.innerHTML = '<iframe src="/renderer/companion/index.html" title="Todo, your companion" allow="autoplay"></iframe><button class="todo-hide" title="Hide Todo">–</button>';
+  dock.innerHTML = '<iframe src="../companion/index.html" title="Todo, your companion" allow="autoplay"></iframe><button class="todo-hide" title="Hide Todo">–</button>';
   document.body.appendChild(dock);
   const pill = document.createElement('button');
   pill.id = 'todoPill';

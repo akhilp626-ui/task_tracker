@@ -1,9 +1,9 @@
 // Storage for the multi-user server: users, sessions, shared tasks and each user's personal data.
-// Uses Node's built-in SQLite (node:sqlite), so there is nothing native to compile.
+// Uses Node's built-in SQLite (node:sqlite), so there is nothing native to compile. On Cloudflare it is
+// given a Durable Object's SQLite storage instead (cloudflare/sqlite-do.js), which works the same way.
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
-const { DatabaseSync } = require('node:sqlite');
 const { defaultState, deepMerge } = require('../main/store.js');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -42,11 +42,17 @@ const cleanPerms = (p) => PERMS.filter((x) => Array.isArray(p) && p.includes(x))
 const cleanTeam = (t) => String(t || '').trim().replace(/\s+/g, ' ').slice(0, 40);
 
 class DB {
+  // file: path of the SQLite file (Node), or an already open database with the same API (Cloudflare)
   constructor(file) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    this.db = new DatabaseSync(file);
+    if (typeof file === 'string') {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+      this.db = new DatabaseSync(file);
+      this.db.exec('PRAGMA journal_mode = WAL;');
+    } else {
+      this.db = file;
+    }
     this.db.exec(`
-      PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL COLLATE NOCASE, name TEXT NOT NULL,
         password TEXT NOT NULL, role TEXT NOT NULL, must_change INTEGER NOT NULL DEFAULT 0,
@@ -67,10 +73,18 @@ class DB {
       this.db.prepare('INSERT OR IGNORE INTO roles (id, name, perms, builtin) VALUES (?,?,?,1)').run(r.id, r.name, JSON.stringify(r.perms));
     }
     // added later: the team (department) a person belongs to, e.g. "Payments"
-    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'team'").get()) this.db.exec("ALTER TABLE users ADD COLUMN team TEXT NOT NULL DEFAULT ''");
+    this.addColumn('users', 'team', "TEXT NOT NULL DEFAULT ''");
     // added later: each person's own profile (avatar, job title, phone, status, about)
-    if (!this.db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'profile'").get()) this.db.exec("ALTER TABLE users ADD COLUMN profile TEXT NOT NULL DEFAULT '{}'");
+    this.addColumn('users', 'profile', "TEXT NOT NULL DEFAULT '{}'");
     this.ensureAdmin();
+  }
+
+  addColumn(table, column, type) {
+    try {
+      this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+    } catch (e) {
+      if (!/duplicate column/i.test(e.message)) throw e;
+    }
   }
 
   // The built-in administrator. It starts with the password "Admin" and must change it at first sign-in.
@@ -278,6 +292,7 @@ class DB {
   deleteTask(id) { this.db.prepare('DELETE FROM tasks WHERE id = ?').run(id); }
 
   transaction(fn) {
+    if (this.db.transaction) return this.db.transaction(fn); // Cloudflare: storage.transactionSync
     this.db.exec('BEGIN');
     try {
       const r = fn();
