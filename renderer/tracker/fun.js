@@ -218,7 +218,7 @@ function dashStandups() {
   if (dashFun.day !== day) { dashFun.day = day; dashFun.standups = null; funLoad('standups', async () => { dashFun.standups = await tt.api('GET', '/api/standups?day=' + day); }); }
   const list = dashFun.standups;
   const posted = list ? list.filter((x) => x.standup).length : 0;
-  return `<div class="dash-filters"><input type="date" id="suDay" value="${esc(day)}" max="${T.dayKey()}"/><span class="muted small">${list ? `${posted} of ${list.length} posted` : ''}</span></div>
+  return `<div class="dash-filters"><input class="input" type="date" id="suDay" value="${esc(day)}" max="${T.dayKey()}"/><span class="muted small">${list ? `${posted} of ${list.length} posted` : ''}</span></div>
     ${!list ? '<div class="muted" style="padding:20px">Loading…</div>' : `<div class="standup-list">${list.map((p) => `<div class="panel su-person ${p.standup ? '' : 'missing'}">
       <div class="su-head"><span class="me-avatar">${esc(p.avatar)}</span><b>${esc(p.name)}</b>${p.team ? `<span class="chip">${esc(p.team)}</span>` : ''}${p.status ? `<span class="chip">${esc(p.status)}</span>` : ''}<span class="muted small" style="margin-left:auto">${p.standup ? esc(new Date(p.standup.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) : 'Not posted'}</span></div>
       ${p.standup ? `<div class="su-cols"><div><small>Yesterday</small><pre>${esc(p.standup.yesterday || '–')}</pre></div><div><small>Today</small><pre>${esc(p.standup.today || '–')}</pre></div><div class="${p.standup.blockers ? 'blocker' : ''}"><small>${p.standup.blockers ? '⚠️ Blockers' : 'Blockers'}</small><pre>${esc(p.standup.blockers || 'None')}</pre></div></div>` : ''}

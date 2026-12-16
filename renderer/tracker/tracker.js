@@ -1742,6 +1742,7 @@ async function onContentClick(e) {
 function onSettingChange(e) {
   const el = e.target;
   if (el.id === 'teamPerson') { ui.teamPerson = el.value; return render(); }
+  if (el.id === 'suDay') { ui.suDay = el.value || ''; return render(); }
   if (['dashTeam', 'dashPerson', 'dashStatus'].includes(el.id)) {
     ui[el.id] = el.value;
     if (el.id === 'dashTeam') { ui.dashPerson = ''; loadDashboard(); }
